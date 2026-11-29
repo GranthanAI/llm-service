@@ -5,13 +5,12 @@ Implements LLD v2.0 Section 20.3.
 
 import time
 from collections.abc import AsyncIterator
-from typing import Any
+from typing import Any, NoReturn, cast
 
 import structlog
 from openai import AsyncOpenAI
 
 from app.config.logging import get_logger
-from app.utils.rate_limit import retry_after_of
 from app.exceptions.provider import (
     ProviderError,
     ProviderRateLimitError,
@@ -22,6 +21,7 @@ from app.providers.models import GenerationResponse
 from app.providers.openai import openai_usage_numbers
 from app.providers.usage_hook import report_usage
 from app.utils.metrics import TOKENS_TOTAL
+from app.utils.rate_limit import retry_after_of
 from app.utils.tracing import get_tracer
 
 logger = get_logger("nvidia_adapter")
@@ -79,7 +79,7 @@ class NVIDIAAdapter(BaseProviderAdapter):
             try:
                 response = await self.client.chat.completions.create(
                     model=model,
-                    messages=messages,  # type: ignore[arg-type]
+                    messages=cast(Any, messages),  # plain dicts: the SDK wants its typed message params
                     temperature=temperature,
                     top_p=top_p,
                     max_tokens=max_tokens,
@@ -134,7 +134,7 @@ class NVIDIAAdapter(BaseProviderAdapter):
             try:
                 stream_resp = await self.client.chat.completions.create(
                     model=model,
-                    messages=messages,  # type: ignore[arg-type]
+                    messages=cast(Any, messages),  # plain dicts: the SDK wants its typed message params
                     temperature=temperature,
                     top_p=top_p,
                     max_tokens=max_tokens,
@@ -168,7 +168,7 @@ class NVIDIAAdapter(BaseProviderAdapter):
             except Exception as e:
                 self._handle_exception(e)
 
-    def _handle_exception(self, e: Exception) -> None:
+    def _handle_exception(self, e: Exception) -> NoReturn:
         """Translates external SDK errors to internal ProviderError hierarchies."""
         err_msg = str(e)
         self.logger.error("NVIDIA generation failed", error=err_msg)

@@ -5,14 +5,13 @@ Implements LLD v2.0 Section 20.4.
 
 import time
 from collections.abc import AsyncIterator
-from typing import Any
+from typing import Any, NoReturn
 
 import structlog
 from google import genai
 from google.genai import types
 
 from app.config.logging import get_logger
-from app.utils.rate_limit import retry_after_of
 from app.exceptions.provider import (
     ProviderError,
     ProviderRateLimitError,
@@ -22,6 +21,7 @@ from app.providers.base import BaseProviderAdapter
 from app.providers.models import GenerationResponse
 from app.providers.usage_hook import report_usage
 from app.utils.metrics import TOKENS_TOTAL
+from app.utils.rate_limit import retry_after_of
 from app.utils.tracing import get_tracer
 
 logger = get_logger("gemini_adapter")
@@ -133,12 +133,12 @@ class GeminiAdapter(BaseProviderAdapter):
                 content = response.text or ""
 
                 prompt_tokens = (
-                    response.usage_metadata.prompt_token_count
+                    (response.usage_metadata.prompt_token_count or 0)  # None -> 0
                     if response.usage_metadata
                     else len(content) // 4
                 )
                 completion_tokens = (
-                    response.usage_metadata.candidates_token_count
+                    (response.usage_metadata.candidates_token_count or 0)  # None -> 0
                     if response.usage_metadata
                     else len(content) // 4
                 )
@@ -208,7 +208,7 @@ class GeminiAdapter(BaseProviderAdapter):
             except Exception as e:
                 self._handle_exception(e)
 
-    def _handle_exception(self, e: Exception) -> None:
+    def _handle_exception(self, e: Exception) -> NoReturn:
         """Translates Gemini SDK errors to internal ProviderError hierarchies."""
         err_msg = str(e)
         self.logger.error("Gemini generation failed", error=err_msg)

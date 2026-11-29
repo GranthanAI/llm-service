@@ -8,13 +8,12 @@ import random
 import re
 import time
 from collections.abc import AsyncIterator
-from typing import Any
+from typing import Any, NoReturn, cast
 
 import structlog
 from groq import AsyncGroq
 
 from app.config.logging import get_logger
-from app.utils.rate_limit import retry_after_of
 from app.exceptions.provider import (
     ProviderError,
     ProviderRateLimitError,
@@ -25,6 +24,7 @@ from app.providers.models import GenerationResponse
 from app.providers.usage_hook import report_usage
 from app.utils import metrics
 from app.utils.metrics import TOKENS_TOTAL
+from app.utils.rate_limit import retry_after_of
 from app.utils.tracing import get_tracer
 
 logger = get_logger("groq_adapter")
@@ -303,7 +303,7 @@ class GroqAdapter(BaseProviderAdapter):
                 try:
                     stream_resp = await self.client.chat.completions.create(
                         model=model,
-                        messages=current,  # type: ignore[arg-type]
+                        messages=cast(Any, current),  # plain dicts: the SDK wants its typed message params
                         temperature=temperature,
                         max_tokens=max_tokens,
                         stream=True,
@@ -367,7 +367,7 @@ class GroqAdapter(BaseProviderAdapter):
                         continue
                     self._handle_exception(e)
 
-    def _handle_exception(self, e: Exception) -> None:
+    def _handle_exception(self, e: Exception) -> NoReturn:
         """Translates Groq SDK errors to internal ProviderError hierarchies."""
         err_msg = str(e)
         self.logger.error("Groq execution failed", error=err_msg)

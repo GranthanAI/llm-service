@@ -42,7 +42,7 @@ class BaseProviderAdapter(ABC):
         pass
 
     @abstractmethod
-    async def stream(
+    def stream(  # not `async def`: concrete adapters are async generators, whose call returns the iterator directly
         self,
         messages: list[dict[str, Any]],
         params: dict[str, Any] | None = None,

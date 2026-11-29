@@ -46,7 +46,7 @@ class ProviderChain:
         entries: list[ChainEntry],
         idle_timeout_s: float | None = 20.0,
         logger_instance: structlog.stdlib.BoundLogger | None = None,
-        fitter: Callable[[TrimmedPrompt, str], TrimmedPrompt] | None = None,
+        fitter: Callable[..., TrimmedPrompt] | None = None,
     ):
         if not entries:
             raise ValueError("ProviderChain needs at least one provider")

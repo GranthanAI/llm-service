@@ -42,7 +42,7 @@ async def with_deadlines(
                 token = await asyncio.wait_for(it.__anext__(), timeout=limit)
             except StopAsyncIteration:
                 return
-            except asyncio.TimeoutError as exc:
+            except TimeoutError as exc:
                 stage = "first token" if first else "next token"
                 raise ProviderTimeoutError(
                     f"{label} provider produced no {stage} within {limit:g}s",

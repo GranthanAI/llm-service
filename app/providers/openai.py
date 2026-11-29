@@ -10,13 +10,12 @@ import asyncio
 import random
 import time
 from collections.abc import AsyncIterator
-from typing import Any
+from typing import Any, NoReturn
 
 import structlog
 from openai import AsyncOpenAI
 
 from app.config.logging import get_logger
-from app.utils.rate_limit import retry_after_of
 from app.exceptions.provider import ProviderError, ProviderRateLimitError, ProviderTimeoutError
 from app.providers.base import TRUNCATION_NOTICE, BaseProviderAdapter
 from app.providers.groq import MAX_RATE_LIMIT_WAIT_S, is_context_limit_error, rate_limit_wait_s
@@ -24,6 +23,7 @@ from app.providers.models import GenerationResponse
 from app.providers.usage_hook import report_usage
 from app.utils import metrics
 from app.utils.metrics import TOKENS_TOTAL
+from app.utils.rate_limit import retry_after_of
 from app.utils.tracing import get_tracer
 
 logger = get_logger("openai_adapter")
@@ -161,7 +161,7 @@ class OpenAIAdapter(BaseProviderAdapter):
         except Exception:
             pass
 
-    def _handle_exception(self, e: Exception) -> None:
+    def _handle_exception(self, e: Exception) -> NoReturn:
         err = str(e)
         self.logger.error("OpenAI request failed", error=err[:300])
         name = type(e).__name__

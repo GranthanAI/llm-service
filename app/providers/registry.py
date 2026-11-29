@@ -161,11 +161,11 @@ class ModelRegistry:
             if group not in GROUPS:
                 raise RegistryError(f"group_order names an unknown group {group!r}")
             for model_id in ids:
-                spec = self.models.get(model_id)
-                if spec is None:
+                listed = self.models.get(model_id)
+                if listed is None:
                     raise RegistryError(f"group_order[{group}] names {model_id!r}, which is not in `models`")
-                if spec.group != group:
-                    raise RegistryError(f"group_order[{group}] lists {model_id!r}, whose group is {spec.group!r}")
+                if listed.group != group:
+                    raise RegistryError(f"group_order[{group}] lists {model_id!r}, whose group is {listed.group!r}")
 
     # --- routing ---------------------------------------------------------------------------------------------
     def group_members(self, group: str) -> list[ModelSpec]:

@@ -3,20 +3,20 @@ Groq Analysis Async Client for Request Planning (Call 1).
 Implements LLD v2.0 Section 10.1 and HLD v2.0 Section 9.
 """
 
-from typing import Any
+from typing import Any, cast
 
 import groq
 import structlog
 from groq import AsyncGroq
 
 from app.config.logging import get_logger
-from app.providers.usage_hook import report_usage
-from app.utils.rate_limit import retry_after_of
 from app.exceptions.provider import (
     ProviderError,
     ProviderRateLimitError,
     ProviderTimeoutError,
 )
+from app.providers.usage_hook import report_usage
+from app.utils.rate_limit import retry_after_of
 
 
 def supports_reasoning_effort(model: str) -> bool:
@@ -60,7 +60,6 @@ class GroqAnalysisClient:
         if self.budget is None:
             return 0
         from app.providers.groq import estimate_prompt_tokens
-
         from app.providers.groq_budget import estimate_tokens
 
         estimate = estimate_tokens(estimate_prompt_tokens(messages), self.max_tokens, getattr(self.budget, "output_estimate", 600))
@@ -85,13 +84,13 @@ class GroqAnalysisClient:
             estimate = await self.reserve(messages)
 
         cap = max_tokens or self.max_tokens
-        extra = {"reasoning_effort": "low"} if supports_reasoning_effort(self.model) else {}
+        extra: dict[str, Any] = {"reasoning_effort": "low"} if supports_reasoning_effort(self.model) else {}
         try:
             response = await self._client.chat.completions.create(
                 model=self.model,
-                messages=messages,  # type: ignore[arg-type]
+                messages=cast(Any, messages),  # plain dicts: the SDK wants its typed message params
                 temperature=temperature,
-                response_format=fmt,
+                response_format=cast(Any, fmt),  # plain dict vs the SDK TypedDict
                 max_tokens=cap,
                 timeout=timeout_sec,
                 **extra,
@@ -103,8 +102,8 @@ class GroqAnalysisClient:
                 ANALYSIS_EMPTY_OUTPUT.inc()
                 self.logger.warning("analysis_empty_output", model=self.model, max_tokens=cap, retry_max_tokens=bigger)
                 response = await self._client.chat.completions.create(
-                    model=self.model, messages=messages, temperature=temperature,  # type: ignore[arg-type]
-                    response_format=fmt, max_tokens=bigger, timeout=timeout_sec, **extra,
+                    model=self.model, messages=cast(Any, messages), temperature=temperature,  # cast: SDK wants typed message params
+                    response_format=cast(Any, fmt), max_tokens=bigger, timeout=timeout_sec, **extra,
                 )
             if self.budget is not None and getattr(response, "usage", None) is not None:
                 await self.budget.settle(self.model, estimate, int(getattr(response.usage, "total_tokens", estimate) or estimate))
