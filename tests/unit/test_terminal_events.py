@@ -2,7 +2,7 @@
 
 import asyncio
 import json
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import MagicMock
 
 import pytest
 
@@ -15,7 +15,7 @@ from app.models.response import ChatResponseGeneratedEvent
 from app.producers.kafka_producer import KafkaPublisher
 from app.providers.usage_hook import report_usage
 from app.services.streaming_service import StreamingEngine
-from app.usage.collector import UsageCollector, use_collector, usage_purpose
+from app.usage.collector import UsageCollector, usage_purpose, use_collector
 from app.utils.cancellation import CancellationToken
 from app.utils.error_handler import ErrorHandler
 from tests.unit.test_request_pipeline import make_event, make_pipeline

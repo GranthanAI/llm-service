@@ -1,7 +1,6 @@
 """Explicit tool selection (discovery, validation, dispatch) and attached-document context handling."""
 
 from unittest.mock import AsyncMock, MagicMock
-from tests.doubles import built_prompt, manager_double, trimmed_prompt
 
 import pytest
 from fastapi import FastAPI
@@ -13,7 +12,14 @@ from app.config.settings import LLMServiceConfig
 from app.context.merger import ContextMerger
 from app.context.schemas import ContextBundle, DocumentChunk, RetrievalContext
 from app.exceptions.user_facing import DocumentContextUnavailableError, InvalidToolSelectionError
-from app.models.execution_plan import ExecutionPlan, IntentCategory, ReasoningMode, Skill, ToolCall, UserMode
+from app.models.execution_plan import (
+    ExecutionPlan,
+    IntentCategory,
+    ReasoningMode,
+    Skill,
+    ToolCall,
+    UserMode,
+)
 from app.models.pipeline_context import PipelineContext
 from app.models.request import ChatMessageCreatedEvent
 from app.models.tool import ToolParams, ToolResult, ToolSchema, ValidationResult
@@ -24,9 +30,15 @@ from app.prompts.registry import PromptRegistry
 from app.tools.base import BaseTool
 from app.tools.dispatcher import ToolDispatcher
 from app.tools.registry import ToolRegistry
-from app.tools.selection import MAX_SELECTED_TOOLS, build_selected_calls, describe_tool, list_enabled_tools
+from app.tools.selection import (
+    MAX_SELECTED_TOOLS,
+    build_selected_calls,
+    describe_tool,
+    list_enabled_tools,
+)
 from app.utils.error_handler import ErrorHandler
 from app.workflow_engine.workflow_result import WorkflowResult
+from tests.doubles import built_prompt, manager_double
 
 
 class FakeTool(BaseTool):
@@ -301,7 +313,7 @@ async def test_unusable_attached_document_fails_the_turn_instead_of_answering_un
     event = pub.publish_error_response.await_args.args[1]
     assert event.error_code == f"DOCUMENT_{status}"
     assert "document" in event.error_message.lower()
-    pipe.generation_router  # generation was never reached
+    _ = pipe.generation_router  # generation was never reached
     assert pipe.streaming_engine.stream is not None
 
 

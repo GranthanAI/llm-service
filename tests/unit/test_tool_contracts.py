@@ -6,7 +6,6 @@ import pytest
 from app.models.execution_plan import ToolCall, UserMode
 from app.models.tool import ToolParams, ToolResult
 from app.prompts.builder import PromptBuilder
-from app.prompts.registry import PromptRegistry
 from app.tools.registry import ToolRegistry
 from app.tools.search_providers.base import BaseSearchProvider
 from app.tools.selection import drop_calls_covered_by_mode, filter_default_tools, list_enabled_tools

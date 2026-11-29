@@ -5,7 +5,6 @@ Management -> Generation Router -> Streaming Engine.
 """
 
 from unittest.mock import AsyncMock, MagicMock
-from tests.doubles import built_prompt, manager_double, trimmed_prompt
 
 import pytest
 
@@ -15,6 +14,7 @@ from app.models.request import ChatMessageCreatedEvent, TraceContext
 from app.pipeline.request_pipeline import RequestPipeline
 from app.prompts.schemas import ComposedPrompt
 from app.workflow_engine.workflow_result import WorkflowResult
+from tests.doubles import manager_double, trimmed_prompt
 
 
 def make_event(content: str = "Explain Kafka") -> ChatMessageCreatedEvent:

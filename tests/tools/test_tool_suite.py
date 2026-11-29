@@ -5,18 +5,16 @@ Uses the actual interfaces found in the codebase (ToolSchema, ToolParams, ToolRe
 """
 
 import asyncio
-from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
 from app.models.execution_plan import ToolCall
-from app.models.tool import ToolParams, ToolResult, ToolSchema, ValidationResult
+from app.models.tool import ToolParams, ToolResult, ToolSchema
 from app.tools.base import BaseTool
 from app.tools.dispatcher import ToolDispatcher
 from app.tools.executor import ToolExecutor
 from app.tools.normalizer import ToolNormalizer
 from app.tools.registry import ToolRegistry
-
 
 # ---------------------------------------------------------------------------
 # Concrete tool implementations for testing

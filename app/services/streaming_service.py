@@ -8,6 +8,7 @@ Kafka streaming chunk events, records TTFT metrics, and handles final assembly a
 import time
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime
+from typing import Any
 
 import structlog
 
@@ -42,7 +43,7 @@ class StreamingEngine:
         rate_limited_chunk_size: int = 12,
         flush_interval_ms: int = 50,
         logger_instance: structlog.stdlib.BoundLogger | None = None,
-        followups: object | None = None,
+        followups: Any | None = None,
     ):
         self.publisher = publisher
         self.followups = followups      # FollowupService | None: starts a background task after a successful answer

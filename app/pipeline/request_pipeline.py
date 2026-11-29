@@ -8,7 +8,7 @@ chat.message.created event, per HLD v2.0 Section 5.1 (Canonical Pipeline).
 
 import time
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, cast
 
 import structlog
 
@@ -16,32 +16,36 @@ from app.config.logging import get_logger
 from app.config.settings import LLMServiceConfig, get_settings
 from app.context.collector import ContextCollector
 from app.context.merger import ContextMerger
+from app.context.schemas import ContextBundle, MemoryContext, Message, Role
 from app.context_window.fit import fit_prompt
 from app.context_window.manager import ContextWindowManager
+from app.exceptions.analysis import ContextOverflowError
+from app.exceptions.user_facing import DocumentContextUnavailableError, InvalidModeError
+from app.models.execution_plan import UserMode
 from app.models.pipeline_context import PipelineContext
 from app.models.request import ChatMessageCreatedEvent
 from app.producers.kafka_producer import KafkaPublisher
 from app.prompts.builder import PromptBuilder
-from app.providers.router import GenerationRouter
 from app.providers.registry import think_output_tokens
+from app.providers.router import GenerationRouter
 from app.request_analyzer.analyzer import RequestAnalyzer
 from app.request_analyzer.fast_path import is_simple_smalltalk
 from app.request_analyzer.safe_default import SafeDefaultFactory
-from app.context.schemas import ContextBundle, MemoryContext, Message, Role
-from app.exceptions.analysis import ContextOverflowError
-from app.exceptions.user_facing import DocumentContextUnavailableError, InvalidModeError
-from app.models.execution_plan import UserMode
-from app.tools.query_rewrite import SearchQueryRewriter
-from app.tools.selection import build_selected_calls, drop_calls_covered_by_mode, filter_default_tools
-from app.visualization.guidance import visualization_guidance
-from app.workflow_engine.modes import apply_requested_mode, custom_mode_base, resolve_requested_mode
 from app.security.pii import PIIDetector
-from app.usage.collector import UsageCollector, current_collector, use_collector, usage_purpose
 from app.security.sanitizer import InputSanitizer
 from app.services.streaming_service import StreamingEngine
+from app.tools.query_rewrite import SearchQueryRewriter
+from app.tools.selection import (
+    build_selected_calls,
+    drop_calls_covered_by_mode,
+    filter_default_tools,
+)
+from app.usage.collector import UsageCollector, current_collector, usage_purpose, use_collector
 from app.utils.error_handler import ErrorHandler
 from app.utils.helpers import generate_request_id
+from app.visualization.guidance import visualization_guidance
 from app.workflow_engine.engine import WorkflowEngine
+from app.workflow_engine.modes import apply_requested_mode, custom_mode_base, resolve_requested_mode
 
 
 class RequestPipeline:
@@ -154,6 +158,7 @@ class RequestPipeline:
             timing["tools_selected"] = len(selected_calls)
             # Explicit response mode (None = Auto). Unknown / disabled modes are rejected, never ignored.
             # A saved DEFAULT mode that is no longer available falls back to Auto.
+            requested_mode: UserMode | None
             try:
                 if event.custom_mode is not None:
                     requested_mode = custom_mode_base(event.custom_mode, self.config)
@@ -238,7 +243,7 @@ class RequestPipeline:
             with usage_purpose("research" if getattr(plan.mode, "value", plan.mode) == "deep_research" else "workflow"):
                 result = await self.workflow_engine.execute(plan, ctx)
             if selected_calls:
-                forced = await self.tool_dispatcher.dispatch(
+                forced = await cast(Any, self.tool_dispatcher).dispatch(  # wired whenever tools can be selected
                     selected_calls,
                     trace_id=ctx.trace_id,
                     user_id=ctx.user_id,

@@ -40,7 +40,6 @@ from app.tools.search_providers import (
 from app.tools.validator import ToolValidator
 from app.utils.cache import TTLCache
 
-
 MAX_QUERY_CHARS = 300
 MAX_RESULTS_PER_DOMAIN = 2
 _TRACKING_PARAMS = {"fbclid", "gclid", "ref", "ref_src", "mc_cid", "mc_eid", "igshid"}
@@ -102,7 +101,7 @@ class WebSearchTool(BaseTool):
         self._cache = TTLCache(max_size=1000, default_ttl_seconds=cache_ttl_seconds)
         self.logger = logger or get_logger("web_search_tool")
         # Providers that failed in the current search (per task, so concurrent searches do not mix).
-        self._last_failed: ContextVar[list[str]] = ContextVar("web_search_failed", default=[])
+        self._last_failed: ContextVar[list[str]] = ContextVar("web_search_failed", default=[])  # noqa: B039 - never mutated: readers copy it, writers replace it via .set()
 
         # Initialize all 7 providers
         self.providers: list[BaseSearchProvider] = providers or [

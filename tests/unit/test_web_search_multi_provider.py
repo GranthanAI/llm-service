@@ -3,9 +3,8 @@ Unit tests for Multi-Source WebSearchTool and 7 free search providers.
 Implements Phase 10 deliverables verification.
 """
 
-from unittest.mock import AsyncMock, MagicMock
-
 import asyncio
+from unittest.mock import AsyncMock, MagicMock
 
 import httpx
 import pytest

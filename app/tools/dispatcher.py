@@ -4,6 +4,7 @@ Implements LLD v2.0 Section 15.3 and Section 15.4.
 """
 
 import asyncio
+from typing import cast
 
 import structlog
 
@@ -107,6 +108,7 @@ class ToolDispatcher:
                     )
                 )
             else:
+                raw_res = cast(ToolResult, raw_res)  # gather(return_exceptions=True): anything not an Exception is the ToolResult
                 if not raw_res.success and tool_call.required:
                     self.logger.error(
                         "Required parallel tool execution reported failure",
