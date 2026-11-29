@@ -1,7 +1,9 @@
 FROM ghcr.io/astral-sh/uv:0.5.20 AS uv_bin
 FROM python:3.12-slim-bookworm
 
-ENV PYTHONUNBUFFERED=1 \
+ARG GIT_SHA=""
+ENV SENTRY_RELEASE=${GIT_SHA} \
+    PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
     UV_SYSTEM_PYTHON=1 \
     PATH="/root/.local/bin:$PATH"

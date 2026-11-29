@@ -46,6 +46,8 @@ def _http_final(base_url: str, token: str):
 
 async def main() -> None:
     cfg = get_settings()
+    from app.utils.sentry import init_sentry_from_env
+    init_sentry_from_env(cfg.environment)
     store = RedisJobStore(cfg.visualization_redis_url, cfg.manim_job_ttl_seconds)
     media = MediaStore(cfg.manim_media_dir)
     repair = _http_repair(f"http://localhost:{getattr(cfg, 'port', 8003)}", cfg.visualization_internal_token.get_secret_value())

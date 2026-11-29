@@ -45,6 +45,8 @@ def setup_logging(
     log_level: str = "INFO", service_name: str = "llm-service", version: str = "2.0.0"
 ) -> None:
     """Configures stdlib and Structlog JSON processor chain."""
+    from app.utils.sentry import structlog_sentry_processor  # lazy: app.utils imports this module
+
     numeric_level = getattr(logging, log_level.upper(), logging.INFO)
     logging.basicConfig(format="%(message)s", stream=sys.stdout, level=numeric_level)
 
@@ -53,6 +55,7 @@ def setup_logging(
         add_correlation_ids,
         structlog.processors.add_log_level,
         structlog.processors.TimeStamper(fmt="iso", utc=True),
+        structlog_sentry_processor,
         structlog.processors.StackInfoRenderer(),
         structlog.processors.format_exc_info,
     ]

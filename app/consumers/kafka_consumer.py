@@ -26,6 +26,7 @@ from app.producers.kafka_producer import KafkaPublisher
 from app.utils.cache import TTLCache
 from app.utils.helpers import generate_request_id
 from app.utils.retry import is_retriable
+from app.utils.sentry import capture_error
 
 
 class KafkaConsumerEngine:
@@ -151,6 +152,7 @@ class KafkaConsumerEngine:
                 error_message=f"Failed to parse ChatMessageCreatedEvent: {exc}",
                 failed_at=datetime.now(UTC),
             )
+            capture_error(None, event="kafka_dlq", topic=msg.topic)  # once per event; retries only log warnings
             await self.publisher.publish_dlq(dlq_event)
             await self._commit_offset(tp, msg.offset + 1)
             return
@@ -184,6 +186,7 @@ class KafkaConsumerEngine:
                 message_id=event.message_id,
                 conversation_id=event.conversation_id,
             )
+            capture_error(None, event="kafka_dlq", topic=msg.topic)
             await self.publisher.publish_dlq(
                 ChatMessageDLQEvent(
                     original_topic=msg.topic,
@@ -229,6 +232,7 @@ class KafkaConsumerEngine:
                 failed_at=datetime.now(UTC),
                 retry_count=3,
             )
+            capture_error(None, event="kafka_dlq", topic=msg.topic)  # once per event; retries only log warnings
             await self.publisher.publish_dlq(dlq_event)
             await self._commit_offset(tp, msg.offset + 1)
 

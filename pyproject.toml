@@ -28,6 +28,7 @@ dependencies = [
     "langchain-core>=0.2.0",
     "pyyaml>=6.0.1",
     "anthropic>=2.6.0",
+    "sentry-sdk>=2.0",
 ]
 
 [project.optional-dependencies]

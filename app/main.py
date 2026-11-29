@@ -63,6 +63,7 @@ from app.utils.error_handler import ErrorHandler
 from app.utils.helpers import generate_request_id
 from app.utils.metrics import REQUEST_DURATION, REQUESTS_TOTAL
 from app.utils.retry import RetryManager, RetryPolicy
+from app.utils.sentry import init_sentry_from_env
 from app.utils.tracing import setup_tracing
 from app.workflow_engine.engine import WorkflowEngine
 from app.workflow_engine.langgraph_workflows import (
@@ -117,6 +118,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         log_level=config.log_level, service_name=config.service_name, version=config.service_version
     )
     log = get_logger("bootstrap")
+    init_sentry_from_env(config.environment)  # also covers the Kafka consumer loop, which runs in this process
     log.info(
         "Service starting",
         service=config.service_name,
