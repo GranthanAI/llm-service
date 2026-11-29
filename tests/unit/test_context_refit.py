@@ -31,7 +31,9 @@ def _run(measure):
 
 def test_one_token_overshoot_after_the_first_retry_now_fits():
     # framing adds 11 tokens, and rounding makes the first correction fall exactly one token short (the logged 5753 vs 5752)
-    measure = lambda b: b + 11 + -(-(BUDGET - b) // 11) if b <= BUDGET else b + 11
+    def measure(b):
+        return b + 11 + -(-(BUDGET - b) // 11) if b <= BUDGET else b + 11
+
     trimmed, report, manager = _run(measure)
     assert report.tokens_after <= BUDGET
     assert manager.manage.call_count >= 3                      # first trim + several corrections, not just one

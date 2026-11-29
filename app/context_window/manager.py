@@ -8,11 +8,11 @@ from typing import Any
 import structlog
 
 from app.config.logging import get_logger
+from app.config.settings import get_settings
 from app.context_window.budget import BudgetCalculator
 from app.context_window.models import ModelLimits, TrimmedPrompt
 from app.context_window.token_counter import TokenCounter
 from app.context_window.trimmer import PriorityTrimmer
-from app.config.settings import get_settings
 from app.prompts.compose import compose_messages
 from app.prompts.schemas import ComposedPrompt
 from app.utils.metrics import CONTEXT_TOKENS

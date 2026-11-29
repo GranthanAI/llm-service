@@ -7,7 +7,7 @@ from datetime import UTC, datetime
 
 from grpc.aio import Channel
 
-from app.context.schemas import Anchor, AncestorSummary, Fact, MemoryContext, Message, Role
+from app.context.schemas import AncestorSummary, Anchor, Fact, MemoryContext, Message, Role
 from app.grpc.clients.base import BaseGRPCClient
 from app.grpc.proto import memory_pb2, memory_pb2_grpc
 

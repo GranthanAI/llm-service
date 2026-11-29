@@ -5,7 +5,9 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from app.context.collector import ContextCollector  # noqa: F401  (import order: avoids a package cycle)
+from app.context.collector import (
+    ContextCollector,  # noqa: F401  (import order: avoids a package cycle)
+)
 from app.context.schemas import RetrievalContext
 from app.grpc.clients.retrieval_client import RetrievalServiceClient
 from app.grpc.proto import retrieval_pb2

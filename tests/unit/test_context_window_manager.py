@@ -44,7 +44,7 @@ def test_token_counter_truncation():
     """Verify TokenCounter truncates text to target tokens."""
     counter = TokenCounter()
     long_text = "Word " * 100
-    original_tokens = counter.count_text(long_text)
+    counter.count_text(long_text)
 
     truncated = counter.truncate_text_to_tokens(long_text, target_tokens=20)
     truncated_tokens = counter.count_text(truncated)

@@ -446,9 +446,9 @@ def test_by_default_nothing_caps_the_input_below_the_context_budget_except_a_pai
     assert c.prompt_token_budget == 0
     b = resolve_context_budget(c, "groq", "m", KNOWN)
     assert b.legacy_cap_applied is False and b.tpm_cap_applied is False and b.input_budget == int(150_000 * 0.95) - 8192
-    shipped = {l.split("=", 1)[0]: l.split("=", 1)[1].strip() for l in
+    shipped = {ln.split("=", 1)[0]: ln.split("=", 1)[1].strip() for ln in
                (Path(__file__).resolve().parents[2] / ".env.example").read_text(encoding="utf-8").splitlines()
-               if l and not l.startswith("#") and "=" in l}
+               if ln and not ln.startswith("#") and "=" in ln}
     assert shipped["PROMPT_TOKEN_BUDGET"] == "0"
 
 

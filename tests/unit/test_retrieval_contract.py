@@ -1,6 +1,8 @@
 """The additive retrieval.proto fields and RPC (query rewrite, previous-turn chunks, coverage, full-text fetch). llm-service vendors this
 proto; the retrieval-service copy is the source of truth and the two must stay byte-identical."""
-from app.context.collector import ContextCollector  # noqa: F401  (import order: avoids a package cycle)
+from app.context.collector import (
+    ContextCollector,  # noqa: F401  (import order: avoids a package cycle)
+)
 from app.grpc.proto import retrieval_pb2 as r
 
 

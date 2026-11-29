@@ -118,7 +118,7 @@ class FollowupService:
             else:
                 await self.publisher.publish_suggestions(ctx, suggestions, self.model_label)
                 outcome = "published"
-        except asyncio.TimeoutError:
+        except TimeoutError:
             outcome = "timeout"
         except Exception as exc:  # noqa: BLE001 - a suggestion can never hurt the answer
             logger.warning("followups_failed", error=type(exc).__name__, conversation_id=ctx.conversation_id)

@@ -3,6 +3,6 @@ from app.usage.collector import (  # noqa: F401
     CallUsage,
     UsageCollector,
     current_collector,
-    use_collector,
     usage_purpose,
+    use_collector,
 )

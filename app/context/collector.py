@@ -8,15 +8,15 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import time
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 import structlog
 
 from app.config.logging import get_logger
 from app.config.settings import LLMServiceConfig, get_settings
+from app.context.merger import ContextMerger
 from app.context.previous_chunks import PreviousChunkStore
 from app.context.retrieval_query import RetrievalQuery, RetrievalQueryRewriter
-from app.context.merger import ContextMerger
 from app.context.schemas import (
     ContextBundle,
     GraphContext,
@@ -250,6 +250,7 @@ class ContextCollector:
                     await asyncio.sleep(0.2)
                 stages["search_ms"] = round((time.perf_counter() - t) * 1000, 1)
 
+            res = cast(RetrievalContext, res)  # full-text hit, or set by the search loop above (runs at least once)
             if cfg.retrieval_previous_chunks_enabled and res.chunks and not res.full_text:
                 self.previous_chunks.record(ctx.conversation_id, [c.chunk_id for c in res.chunks])
             self.logger.info(
