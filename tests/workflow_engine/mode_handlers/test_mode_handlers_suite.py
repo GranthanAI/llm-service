@@ -4,9 +4,11 @@ Extended coverage for all 5 Mode Handlers using the actual API.
 Tests ModeHandlerOutput shape, tool dispatching, history, and defensive fallbacks.
 """
 
-import pytest
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock
 
+import pytest
+
+from app.context.schemas import ContextBundle, MemoryContext, Message
 from app.models.execution_plan import (
     ExecutionPlan,
     IntentCategory,
@@ -17,7 +19,6 @@ from app.models.execution_plan import (
 )
 from app.models.pipeline_context import PipelineContext
 from app.models.tool import ToolResult
-from app.context.schemas import ContextBundle, MemoryContext, Message
 from app.workflow_engine.mode_handlers import (
     AskFilesHandler,
     CodeHandler,
@@ -26,7 +27,6 @@ from app.workflow_engine.mode_handlers import (
     WebSearchHandler,
 )
 from app.workflow_engine.workflow_result import ModeHandlerOutput
-
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -266,7 +266,7 @@ async def test_web_search_handler_injects_web_search_if_missing():
     # Plan has NO tools
     plan = _make_plan(mode=UserMode.WEB_SEARCH, skill=Skill.RESEARCH, tools=[])
 
-    result = await handler.handle(plan=plan, ctx=ctx)
+    await handler.handle(plan=plan, ctx=ctx)
     # Dispatcher should still be called with the injected tool
     dispatcher.dispatch.assert_called_once()
     call_args = dispatcher.dispatch.call_args[0][0]  # First positional arg = tools list

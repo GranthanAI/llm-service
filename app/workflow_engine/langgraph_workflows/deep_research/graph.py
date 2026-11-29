@@ -52,11 +52,11 @@ class DeepResearchGraphBuilder:
         graph = StateGraph(DeepResearchGraphState)
 
         # 1. Register Nodes
-        graph.add_node("search", make_search_node(self.tool_dispatcher))
-        graph.add_node("analyze", make_analyze_node(self.prompt_registry))
-        graph.add_node("compare_sources", make_compare_sources_node(self.prompt_registry))
-        graph.add_node("summarize", make_summarize_node(self.prompt_registry))
-        graph.add_node("generate_report", make_generate_report_node(self.prompt_registry))
+        graph.add_node("search", make_search_node(self.tool_dispatcher))  # type: ignore[call-overload]  # langgraph 1.2 stubs reject any TypedDict node (even a plain def)
+        graph.add_node("analyze", make_analyze_node(self.prompt_registry))  # type: ignore[call-overload]  # langgraph 1.2 stubs reject any TypedDict node (even a plain def)
+        graph.add_node("compare_sources", make_compare_sources_node(self.prompt_registry))  # type: ignore[call-overload]  # langgraph 1.2 stubs reject any TypedDict node (even a plain def)
+        graph.add_node("summarize", make_summarize_node(self.prompt_registry))  # type: ignore[call-overload]  # langgraph 1.2 stubs reject any TypedDict node (even a plain def)
+        graph.add_node("generate_report", make_generate_report_node(self.prompt_registry))  # type: ignore[call-overload]  # langgraph 1.2 stubs reject any TypedDict node (even a plain def)
 
         # 2. Configure Entry & Edges
         graph.set_entry_point("search")

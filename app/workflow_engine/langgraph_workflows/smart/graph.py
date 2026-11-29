@@ -45,11 +45,11 @@ class SmartGraphBuilder:
         graph = StateGraph(SmartGraphState)
 
         # 1. Register Nodes
-        graph.add_node("planner", make_planner_node(llm_client=self.llm_client))
-        graph.add_node("dynamic_tool_selection", make_tool_selection_node())
-        graph.add_node("execution", make_execution_node(tool_dispatcher=self.tool_dispatcher))
-        graph.add_node("prompt", make_prompt_node())
-        graph.add_node("generation", make_generation_node())
+        graph.add_node("planner", make_planner_node(llm_client=self.llm_client))  # type: ignore[call-overload]  # langgraph 1.2 stubs reject any TypedDict node (even a plain def)
+        graph.add_node("dynamic_tool_selection", make_tool_selection_node())  # type: ignore[call-overload]  # langgraph 1.2 stubs reject any TypedDict node (even a plain def)
+        graph.add_node("execution", make_execution_node(tool_dispatcher=self.tool_dispatcher))  # type: ignore[call-overload]  # langgraph 1.2 stubs reject any TypedDict node (even a plain def)
+        graph.add_node("prompt", make_prompt_node())  # type: ignore[call-overload]  # langgraph 1.2 stubs reject any TypedDict node (even a plain def)
+        graph.add_node("generation", make_generation_node())  # type: ignore[call-overload]  # langgraph 1.2 stubs reject any TypedDict node (even a plain def)
 
         # 2. Wire Entry and Static Edges
         graph.set_entry_point("planner")

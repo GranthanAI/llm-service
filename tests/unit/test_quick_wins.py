@@ -22,11 +22,16 @@ from app.providers.anthropic import AnthropicAdapter
 from app.providers.catalog_check import compare
 from app.providers.chain import ChainEntry, ProviderChain
 from app.providers.gemini import GeminiAdapter
-from app.providers.group_chain import GroupChainBuilder
 from app.providers.groq import THINK_HIGH_MIN_OUTPUT, GroqAdapter
+from app.providers.group_chain import GroupChainBuilder
 from app.providers.openai import OpenAIAdapter
-from app.providers.registry import ModelRegistry, ModelSpec, RegistryError, ThinkSpec, think_output_tokens
-from app.usage.collector import UsageCollector
+from app.providers.registry import (
+    ModelRegistry,
+    ModelSpec,
+    RegistryError,
+    ThinkSpec,
+    think_output_tokens,
+)
 from app.utils.metrics import FOLLOWUPS_TOTAL
 
 THINK_EFFORT = ThinkSpec(kind="effort", think="high")

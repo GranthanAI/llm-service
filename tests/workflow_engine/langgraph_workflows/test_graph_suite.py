@@ -10,30 +10,18 @@ Extended coverage for SmartGraph and DeepResearchGraph using the actual API.
 - ModeDispatcher routing
 """
 
-import asyncio
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from app.config.settings import LLMServiceConfig
-from app.models.execution_plan import (
-    ExecutionPlan,
-    IntentCategory,
-    ReasoningMode,
-    Skill,
-    UserMode,
-)
-from app.models.pipeline_context import PipelineContext
-from app.context.schemas import ContextBundle
-from app.workflow_engine.langgraph_workflows.shared.loop_guard import LoopGuard
-from app.workflow_engine.langgraph_workflows.smart.graph import SmartGraphBuilder
-from app.workflow_engine.langgraph_workflows.smart.state import SmartGraphState
-from app.workflow_engine.langgraph_workflows.smart.edges import route_after_execution
+from app.workflow_engine import ModeDispatcher
+from app.workflow_engine.langgraph_workflows.deep_research.edges import route_need_more_information
 from app.workflow_engine.langgraph_workflows.deep_research.graph import DeepResearchGraphBuilder
 from app.workflow_engine.langgraph_workflows.deep_research.state import DeepResearchGraphState
-from app.workflow_engine.langgraph_workflows.deep_research.edges import route_need_more_information
-from app.workflow_engine import ModeDispatcher
-
+from app.workflow_engine.langgraph_workflows.shared.loop_guard import LoopGuard
+from app.workflow_engine.langgraph_workflows.smart.edges import route_after_execution
+from app.workflow_engine.langgraph_workflows.smart.graph import SmartGraphBuilder
+from app.workflow_engine.langgraph_workflows.smart.state import SmartGraphState
 
 # ---------------------------------------------------------------------------
 # Helpers

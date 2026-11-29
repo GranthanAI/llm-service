@@ -1,4 +1,3 @@
-from groq import AsyncGroq
 """
 Main FastAPI Application Bootstrap.
 Implements LLD v2.0 Section 3.1 and Section 29.1.
@@ -7,10 +6,12 @@ Implements LLD v2.0 Section 3.1 and Section 29.1.
 import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from typing import Any, cast
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from groq import AsyncGroq
 
 from app.api.dependencies import Container, init_container
 from app.api.internal.health import router as health_router
@@ -25,9 +26,9 @@ from app.config.logging import (
 from app.config.settings import LLMServiceConfig, get_settings
 from app.consumers.chat_consumer import ChatConsumer
 from app.consumers.kafka_consumer import KafkaConsumerEngine
-from app.context.retrieval_query import RetrievalQueryRewriter
 from app.context.collector import ContextCollector
 from app.context.merger import ContextMerger
+from app.context.retrieval_query import RetrievalQueryRewriter
 from app.context_window import ContextWindowManager
 from app.context_window.fit import build_chain_fitter
 from app.grpc.clients import (
@@ -318,6 +319,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     # Note: GenerationRouter's internal circuit-breaker/metric labels are
     # hardcoded to the key "nvidia" for the primary slot regardless of which
     # adapter actually occupies it.
+    primary_adapter: Any
+    fallback_adapter: Any
     if config.enable_nvidia:
         primary_adapter, primary_cb = nvidia_adapter, cb_nvidia
     else:
@@ -334,7 +337,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     fallback_enabled = fallback_name != "none" and fallback_adapter is not primary_adapter
     log.info("Generation providers configured", primary="nvidia" if config.enable_nvidia else "groq",
                 fallback=fallback_name if fallback_enabled else "none")
-    generation_router = GenerationRouter(
+    generation_router: Any = GenerationRouter(   # may be replaced by a ProviderChain below
         nvidia_adapter=primary_adapter,
         gemini_adapter=fallback_adapter,
         circuit_breakers={"nvidia": primary_cb, fallback_name: fallback_cb},
@@ -399,7 +402,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
     # 11. Initialize Kafka Producer & Streaming Engine (Phase 16)
     publisher = KafkaPublisher(config=config)
-    followups = _build_followups(config, publisher, groq_key, groq_budget, (lambda p, m: container.catalog_model(p, m) if getattr(container, "catalog_model", None) else m))
+    followups = _build_followups(config, publisher, groq_key, groq_budget, (lambda p, m: cast(Any, container.catalog_model)(p, m) if getattr(container, "catalog_model", None) else m))
     streaming_engine = StreamingEngine(publisher=publisher, followups=followups)
     container.followups = followups
     container.kafka_producer = publisher

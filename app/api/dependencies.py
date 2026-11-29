@@ -29,6 +29,14 @@ class Container:
     Holds initialized singletons, clients, registries, and runtime state.
     """
 
+    # Attributes assigned by app.main during startup. Annotation-only (no value), so `getattr(container, name, None)`
+    # still sees them as absent until they are set.
+    groq_budget: Any
+    group_chains: Any
+    followups: Any
+    billing_client: Any
+    catalog_checker: Any
+
     def __init__(self, config: LLMServiceConfig):
         self.config: LLMServiceConfig = config
         self.is_ready: bool = False

@@ -254,8 +254,9 @@ async def test_mode_dispatcher_routes_to_smart_graph():
 
 
 def test_smart_generation_prompt_requires_source_links_and_limits_tables():
-    import yaml
     from pathlib import Path
+
+    import yaml
     d = yaml.safe_load((Path(__file__).resolve().parents[2] / "app/prompts/smart/generation_v1.yaml").read_text(encoding="utf-8"))
     text = d["system"]
     assert "[Title](URL)" in text and '"Sources" list' in text
