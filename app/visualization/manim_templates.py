@@ -13,8 +13,9 @@ Specification (version 1.0):
 import base64
 import json
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any, Callable
+from typing import Any
 
 SPEC_VERSION = "1.0"
 RENDERER_VERSION = "manim-templates-1"

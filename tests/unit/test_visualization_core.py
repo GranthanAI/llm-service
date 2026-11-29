@@ -4,13 +4,18 @@ import pytest
 
 from app.visualization.blocks import parse_response_blocks
 from app.visualization.manim_templates import (
-    SpecError, TEMPLATES, build_scene_source, validate_spec,
+    TEMPLATES,
+    SpecError,
+    build_scene_source,
+    validate_spec,
 )
 from app.visualization.mermaid import validate_mermaid
 from app.visualization.policy import (
-    AttemptsExhausted, AttemptTracker, FailureCategory, text_fallback,
+    AttemptsExhausted,
+    AttemptTracker,
+    FailureCategory,
+    text_fallback,
 )
-
 
 # ---- blocks ----------------------------------------------------------------
 
@@ -91,7 +96,8 @@ def test_next_step_rules():
     assert t.next_step(FailureCategory.SYNTAX) == "repair"
     assert t.next_step(FailureCategory.TIMEOUT) == "retry"
     assert t.next_step(FailureCategory.DISABLED) == "give_up"
-    t.begin_attempt(); t.begin_attempt()
+    t.begin_attempt()
+    t.begin_attempt()
     assert t.next_step(FailureCategory.SYNTAX) == "give_up"
 
 
@@ -158,8 +164,9 @@ def test_guidance_scoped_by_mode_and_flags():
 
 
 def test_builder_appends_guidance():
-    from app.prompts.builder import PromptBuilder
     import inspect
+
+    from app.prompts.builder import PromptBuilder
     assert "visualization_guidance" in inspect.getsource(PromptBuilder._format_system)
 
 

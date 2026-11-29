@@ -11,6 +11,7 @@ llm-service internal endpoint (so the worker never holds provider secrets).
 import asyncio
 import json
 from collections.abc import Awaitable, Callable
+from functools import partial
 
 from app.utils import metrics as viz_metrics
 from app.visualization.billing import CURRENT_JOB
@@ -87,7 +88,7 @@ async def _run_job(
             await store.update(job_id, JobState.RENDERING, render_started=True)
             flag = {"c": False}
 
-            async def watch() -> None:
+            async def watch(flag: dict[str, bool] = flag) -> None:  # bind loop var
                 while not flag["c"]:
                     await asyncio.sleep(1.0)
                     if await cancelled_now():
@@ -96,7 +97,7 @@ async def _run_job(
             watcher = asyncio.create_task(watch())
             try:
                 result = await render(validated, python=python, quality=quality, timeout_seconds=timeout_seconds,
-                                      max_output_bytes=max_output_bytes, cancelled=lambda: flag["c"])
+                                      max_output_bytes=max_output_bytes, cancelled=partial(flag.__getitem__, "c"))
             finally:
                 watcher.cancel()
             if result.ok and result.path is not None:

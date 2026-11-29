@@ -97,7 +97,7 @@ class JobStore(Protocol):
     async def active_count(self, owner: str) -> int: ...
     async def hourly_count(self, owner: str, limit: int) -> bool: ...   # True if still within the limit (and counts it)
     async def enqueue(self, job_id: str) -> None: ...
-    async def dequeue(self, timeout: float = 1.0) -> str | None: ...
+    async def dequeue(self, timeout: float = 1.0) -> str | None: ... # noqa: ASYNC109 - queue-pop wait; part of the store protocol, called by name
     async def claim(self, job_id: str) -> bool: ...                    # one worker only
     async def add_calls(self, job_id: str, attempt: int, calls: list[dict]) -> None: ...   # model calls of a billing attempt
     async def get_calls(self, job_id: str, attempt: int) -> list[dict]: ...
@@ -171,7 +171,7 @@ class MemoryJobStore:
     async def enqueue(self, job_id):
         self.queue.append(job_id)
 
-    async def dequeue(self, timeout=1.0):
+    async def dequeue(self, timeout=1.0): # noqa: ASYNC109 - queue-pop wait; part of the store protocol, called by name
         return self.queue.pop(0) if self.queue else None
 
     async def claim(self, job_id):
@@ -185,7 +185,7 @@ class RedisJobStore:
     """Redis-backed store shared by the API and worker processes (requires the optional `redis` package)."""
 
     def __init__(self, url: str, ttl_seconds: int = 3600, prefix: str = "viz") -> None:
-        import redis.asyncio as aioredis        # imported lazily: only needed when Manim is actually deployed
+        import redis.asyncio as aioredis  # imported lazily: only needed when Manim is actually deployed
         self.r = aioredis.from_url(url, decode_responses=True)
         self.ttl = ttl_seconds
         self.p = prefix
@@ -254,7 +254,7 @@ class RedisJobStore:
     async def enqueue(self, job_id):
         await self.r.rpush(self._k("queue"), job_id)
 
-    async def dequeue(self, timeout=1.0):
+    async def dequeue(self, timeout=1.0): # noqa: ASYNC109 - queue-pop wait; part of the store protocol, called by name
         item = await self.r.blpop(self._k("queue"), timeout=max(1, int(timeout)))
         return item[1] if item else None
 

@@ -16,7 +16,7 @@ model), unknown fence languages stay ordinary code (text) and an unterminated fe
 
 import json
 import re
-from typing import Annotated, Literal, Union
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field
 
@@ -54,7 +54,7 @@ class InvalidBlock(BaseModel):
     original: str          # the fenced text as the model wrote it (shown as a plain code block fallback)
 
 
-Block = Annotated[Union[TextBlock, MermaidBlock, ManimBlock, InvalidBlock], Field(discriminator="type")]
+Block = Annotated[TextBlock | MermaidBlock | ManimBlock | InvalidBlock, Field(discriminator="type")]
 
 
 class ParsedResponse(BaseModel):
@@ -133,7 +133,7 @@ def parse_response_blocks(
         enabled = mermaid_enabled if kind == "mermaid" else manim_enabled
         limit = max_mermaid_chars if kind == "mermaid" else max_manim_chars
 
-        def invalid(reason: str) -> None:
+        def invalid(reason: str, block_id: str = block_id, kind: str = kind, original: str = original) -> None:  # bind loop vars
             blocks.append(InvalidBlock(id=block_id, requested_type=kind, reason=reason, original=original))  # type: ignore[arg-type]
 
         if not enabled:

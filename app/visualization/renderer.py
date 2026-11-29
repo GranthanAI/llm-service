@@ -20,6 +20,7 @@ import tempfile
 import time
 from dataclasses import dataclass
 from pathlib import Path
+from typing import cast
 
 from app.visualization.manim_templates import ValidatedSpec, build_scene_source
 from app.visualization.policy import FailureCategory
@@ -156,15 +157,15 @@ async def _capture_frame(args_base: list[str], workdir: str, scene: Path, media:
         return None
     try:
         await asyncio.wait_for(proc.wait(), timeout=timeout_seconds)
-    except asyncio.TimeoutError:
+    except TimeoutError:
         _kill_tree(proc)
         await proc.wait()
         return None
     if proc.returncode != 0:
         return None
-    for png in sorted(media.rglob("GeneratedScene*.png")):
+    for png in sorted(media.rglob("GeneratedScene*.png")):  # noqa: ASYNC240 - local temp dir glob
         try:
-            if png.stat().st_size <= MAX_THUMB_BYTES and open(png, "rb").read(8) == _PNG_MAGIC:
+            if png.stat().st_size <= MAX_THUMB_BYTES and open(png, "rb").read(8) == _PNG_MAGIC:  # noqa: ASYNC240, ASYNC230 - one stat + 8-byte read of a local file
                 fd, name = tempfile.mkstemp(prefix="vizthumb_", suffix=".png")
                 os.close(fd)
                 shutil.copyfile(png, name)
@@ -216,7 +217,7 @@ async def render_spec(
         except (OSError, ValueError):
             return RenderResult(False, FailureCategory.WORKER_UNAVAILABLE, detail="could not start renderer")
 
-        stderr_task = asyncio.create_task(proc.stderr.read(20000))      # bounded capture
+        stderr_task = asyncio.create_task(cast(asyncio.StreamReader, proc.stderr).read(20000))      # bounded capture
         deadline = time.monotonic() + timeout_seconds
         while proc.returncode is None:
             if cancelled():
@@ -233,7 +234,7 @@ async def render_spec(
                 return RenderResult(False, FailureCategory.RESOURCE_LIMIT, detail="working directory too large")
             try:
                 await asyncio.wait_for(proc.wait(), timeout=0.5)
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 pass
         stderr = (await stderr_task).decode("utf-8", "replace")
         if proc.returncode != 0:
