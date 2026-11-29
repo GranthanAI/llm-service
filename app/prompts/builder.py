@@ -4,19 +4,22 @@ Implements LLD v2.0 Section 17.1, 17.4, 17.5, and 17.6.
 """
 
 from datetime import UTC, datetime
-from typing import Any
 
 import structlog
 import tiktoken
 
 from app.config.logging import get_logger
 from app.config.settings import get_settings
-from app.prompts.compose import compose_messages
-from app.models.generation_preferences import format_custom_mode_block, format_preferences_block, language_reminder
 from app.context.schemas import GraphContext, MemoryContext, Message, RetrievalContext
 from app.context.timecodes import format_range, parse_time_section
+from app.models.generation_preferences import (
+    format_custom_mode_block,
+    format_preferences_block,
+    language_reminder,
+)
 from app.models.pipeline_context import PipelineContext
 from app.models.tool import ToolResult
+from app.prompts.compose import compose_messages
 from app.prompts.registry import PromptRegistry
 from app.prompts.schemas import ComposedPrompt, PromptSection, PromptTemplateConfig
 from app.utils.metrics import PROMPT_BUILD_DURATION

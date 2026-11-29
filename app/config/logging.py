@@ -25,8 +25,8 @@ correlation_engine_type: contextvars.ContextVar[str] = contextvars.ContextVar(
 
 
 def add_correlation_ids(
-    logger: Any, method_name: str, event_dict: dict[str, Any]
-) -> dict[str, Any]:
+    logger: Any, method_name: str, event_dict: structlog.types.EventDict
+) -> structlog.types.EventDict:
     """Structlog processor adding contextvar correlation IDs to all log entries."""
     if req_id := correlation_request_id.get():
         event_dict["request_id"] = req_id

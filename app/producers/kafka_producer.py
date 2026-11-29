@@ -13,6 +13,7 @@ from pydantic import BaseModel
 
 from app.config.logging import get_logger
 from app.config.settings import LLMServiceConfig, get_settings
+from app.context.timecodes import parse_time_section
 from app.models.pipeline_context import PipelineContext
 from app.models.request import TraceContext
 from app.models.response import (
@@ -23,7 +24,6 @@ from app.models.response import (
     MemoryUpdateRequestedEvent,
     UsageMetrics,
 )
-from app.context.timecodes import parse_time_section
 from app.producers.billing_fields import billing_fields
 from app.utils.retry import RetryManager, RetryPolicy
 
@@ -128,9 +128,10 @@ class KafkaPublisher:
     _TERMINAL_MAX = 20_000
 
     def _terminal_already_published(self, ctx: PipelineContext, kind: str) -> bool:
-        done = getattr(self, "_terminal_ids", None)
+        done: dict[Any, Any] | None = getattr(self, "_terminal_ids", None)
         if done is None:
-            done = self._terminal_ids = {}
+            self._terminal_ids: dict[Any, Any] = {}
+            done = self._terminal_ids
         if getattr(ctx, "terminal_published", False) or ctx.message_id in done:
             self.logger.warning("terminal_event_suppressed", kind=kind, message_id=ctx.message_id,
                                 conversation_id=ctx.conversation_id)

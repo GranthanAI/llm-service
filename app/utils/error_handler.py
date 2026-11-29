@@ -245,7 +245,9 @@ class ErrorHandler:
     ) -> ChatMessageDLQEvent:
         """Constructs a ChatMessageDLQEvent for Dead Letter Queue routing."""
         classification = self.classify(exc)
-        return ChatMessageDLQEvent(
+        # NB: `payload`/`timestamp` are not fields of ChatMessageDLQEvent and are silently dropped
+        # today; mapping them to original_value/failed_at would change the DLQ event, so it is left for its own fix.
+        return ChatMessageDLQEvent(  # type: ignore[call-arg]
             original_topic=original_topic,
             original_key=key,
             error_type=classification.error_type,

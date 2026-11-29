@@ -6,26 +6,20 @@ Extended coverage for the full Kafka infrastructure using the actual API.
 - SASL/SCRAM-512 config validation
 """
 
-import json
-from datetime import UTC, datetime
 from unittest.mock import AsyncMock, MagicMock
-from tests.doubles import built_prompt, manager_double, trimmed_prompt
 
 import pytest
 
 from app.config.settings import LLMServiceConfig
 from app.consumers.chat_consumer import ChatConsumer
 from app.consumers.kafka_consumer import KafkaConsumerEngine
-from app.models.request import ChatMessageCreatedEvent, TraceContext
+from app.models.request import ChatMessageCreatedEvent
 from app.models.response import (
     ChatMessageDLQEvent,
     ChatResponseChunkEvent,
-    ChatResponseGeneratedEvent,
-    UsageMetrics,
 )
 from app.producers.kafka_producer import KafkaPublisher
-from app.utils.cache import TTLCache
-
+from tests.doubles import manager_double
 
 # ---------------------------------------------------------------------------
 # Helper: Mock producer that behaves like a started AIOKafkaProducer
@@ -284,9 +278,9 @@ async def test_chat_consumer_with_real_pipeline_publishes_chunk_and_generated():
     from app.context.schemas import ContextBundle
     from app.models.execution_plan import ExecutionPlan
     from app.pipeline.request_pipeline import RequestPipeline
+    from app.prompts.schemas import ComposedPrompt
     from app.services.streaming_service import StreamingEngine
     from app.workflow_engine.workflow_result import WorkflowResult
-    from app.prompts.schemas import ComposedPrompt
 
     publisher = _make_started_publisher()
     streaming_engine = StreamingEngine(publisher=publisher)

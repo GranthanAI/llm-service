@@ -69,8 +69,8 @@ class InputSanitizer:
         sanitized = user_message[: self.max_chars]
 
         # 2. Delimiter injection check and escaping
-        for pattern, replacement in PROMPT_DELIMITERS:
-            sanitized = re.sub(pattern, replacement, sanitized)
+        for delimiter, replacement in PROMPT_DELIMITERS:
+            sanitized = re.sub(delimiter, replacement, sanitized)
 
         # 3. Instruction override / jailbreak pattern detection
         jailbreak_detected = False

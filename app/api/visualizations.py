@@ -21,11 +21,16 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 from app.api.dependencies import ContainerDep
-from app.utils import metrics as viz_metrics
 from app.usage.collector import UsageCollector, usage_purpose, use_collector
+from app.utils import metrics as viz_metrics
 from app.visualization.billing import CURRENT_JOB, ManimBilling
 from app.visualization.jobs import ACTIVE, JobRecord, JobState, MemoryJobStore, job_id_for
-from app.visualization.manim_templates import RENDERER_VERSION, SpecError, template_catalog, validate_spec
+from app.visualization.manim_templates import (
+    RENDERER_VERSION,
+    SpecError,
+    template_catalog,
+    validate_spec,
+)
 from app.visualization.policy import FailureCategory, user_message
 from app.visualization.renderer import MediaStore
 from app.visualization.repair import repair_block, validate_candidate
