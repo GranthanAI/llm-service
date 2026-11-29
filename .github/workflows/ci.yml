@@ -1,0 +1,24 @@
+name: ci
+on: [push, pull_request]
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v3
+      - run: uv python install 3.12
+      - run: uv sync --all-extras
+      - name: Lint (ruff, same as make lint)
+        run: uv run ruff check app tests
+      - name: Type check (mypy, same as make lint)
+        if: success() || failure()
+        run: uv run mypy app
+      - name: Unit tests
+        if: success() || failure()
+        run: uv run pytest tests --ignore=tests/integration --ignore=tests/grpc -q
+      - name: Docker build
+        if: success() || failure()
+        run: docker build -t llm-service .
