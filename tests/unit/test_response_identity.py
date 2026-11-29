@@ -5,7 +5,6 @@ every event this service emits, and stay distinct from the request/correlation i
 """
 
 import json
-from datetime import UTC, datetime
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 

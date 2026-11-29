@@ -2,7 +2,6 @@
 context sections, then the current request. Deterministic composition tests (no model involved)."""
 
 from pathlib import Path
-from unittest.mock import MagicMock
 
 import pytest
 import yaml
@@ -10,7 +9,7 @@ import yaml
 from app.context.schemas import ContextBundle, DocumentChunk, MemoryContext, RetrievalContext
 from app.models.generation_preferences import GenerationPreferences
 from app.models.pipeline_context import PipelineContext
-from app.prompts.builder import PromptBuilder, _FALLBACK_CONTRACT
+from app.prompts.builder import _FALLBACK_CONTRACT, PromptBuilder
 from app.prompts.loader import PromptLoader
 from app.prompts.registry import PromptRegistry
 from app.workflow_engine.modes import _SELECTABLE

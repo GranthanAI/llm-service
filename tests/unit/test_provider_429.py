@@ -2,7 +2,6 @@
 request still ends in exactly one terminal error event."""
 
 import asyncio
-from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import groq
@@ -12,7 +11,12 @@ import pytest
 from app.exceptions.provider import ProviderRateLimitError
 from app.request_analyzer.groq_client import GroqAnalysisClient
 from app.utils import metrics
-from app.utils.rate_limit import MAX_RATE_LIMIT_WAIT_SECONDS, parse_duration_seconds, retry_after_from_headers, retry_after_of
+from app.utils.rate_limit import (
+    MAX_RATE_LIMIT_WAIT_SECONDS,
+    parse_duration_seconds,
+    retry_after_from_headers,
+    retry_after_of,
+)
 from app.utils.retry import RetryManager, RetryPolicy
 from tests.unit.test_request_pipeline import make_event
 from tests.unit.test_terminal_events import TERMINAL_TOPICS, FakeProducer, real_pipeline

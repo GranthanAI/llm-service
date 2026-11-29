@@ -4,13 +4,19 @@ are never presented as complete."""
 import json
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
-from tests.doubles import built_prompt, manager_double, trimmed_prompt
 
 import pytest
 
 from app.config.settings import LLMServiceConfig
 from app.context.schemas import ContextBundle, MemoryContext, Message, Role
-from app.models.execution_plan import ExecutionPlan, IntentCategory, ReasoningMode, Skill, ToolCall, UserMode
+from app.models.execution_plan import (
+    ExecutionPlan,
+    IntentCategory,
+    ReasoningMode,
+    Skill,
+    ToolCall,
+    UserMode,
+)
 from app.models.pipeline_context import PipelineContext
 from app.models.request import ChatMessageCreatedEvent
 from app.pipeline.request_pipeline import RequestPipeline
@@ -19,6 +25,7 @@ from app.providers.groq import GENERATION_MAX_TOKENS, MIN_OUTPUT_TOKENS, GroqAda
 from app.providers.nvidia import NVIDIAAdapter
 from app.tools.query_rewrite import SearchQueryRewriter, fallback_query, needs_context
 from app.tools.registry import ToolRegistry
+from tests.doubles import built_prompt, manager_double
 
 
 def _turns():

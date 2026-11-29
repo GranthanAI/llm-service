@@ -1,6 +1,5 @@
 """C1: the shared per-model Groq token budget (headers in, answers pick a model with budget, analysis never blocks)."""
 
-import asyncio
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
@@ -10,7 +9,13 @@ from app.exceptions.provider import AllProvidersFailedError
 from app.providers import chain as chain_module
 from app.providers.chain import ChainEntry, ProviderChain
 from app.providers.groq import GroqAdapter
-from app.providers.groq_budget import ANALYSIS_SKIPPED, BUDGET_REMAINING, GroqBudget, parse_reset_seconds, read_headers
+from app.providers.groq_budget import (
+    ANALYSIS_SKIPPED,
+    BUDGET_REMAINING,
+    GroqBudget,
+    parse_reset_seconds,
+    read_headers,
+)
 from app.request_analyzer.analyzer import RequestAnalyzer
 from app.request_analyzer.groq_client import AnalysisBudgetSkipped, GroqAnalysisClient
 

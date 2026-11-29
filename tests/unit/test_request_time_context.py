@@ -14,7 +14,7 @@ from app.prompts.builder import PromptBuilder
 from app.prompts.compose import compose_messages
 from app.prompts.loader import PromptLoader
 from app.prompts.registry import PromptRegistry
-from app.prompts.schemas import ComposedPrompt, PromptSection
+from app.prompts.schemas import PromptSection
 from app.workflow_engine.workflow_result import WorkflowResult
 
 COUNTER = TokenCounter()

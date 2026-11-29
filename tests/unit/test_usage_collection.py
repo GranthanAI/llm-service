@@ -1,7 +1,7 @@
 """P5c: real per-call token usage for every model call, with the purpose of each call."""
 
 from types import SimpleNamespace as NS
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import MagicMock
 
 import pytest
 

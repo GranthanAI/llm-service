@@ -1,6 +1,5 @@
 """C5: with OTEL_ENABLED=false (or no endpoint) no span exporter is created, so nothing retries a missing collector."""
 
-from opentelemetry import trace
 
 from app.utils import tracing
 

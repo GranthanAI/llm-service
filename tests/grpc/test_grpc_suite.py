@@ -7,7 +7,6 @@ Extended coverage for all gRPC clients using actual API signatures.
 - RetrievalServiceClient: success, timeout
 """
 
-import asyncio
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import grpc
@@ -20,7 +19,6 @@ from app.grpc.clients import (
     RetrievalServiceClient,
 )
 from app.grpc.clients.base import BaseGRPCClient
-
 
 # ---------------------------------------------------------------------------
 # Concrete stub implementation for testing BaseGRPCClient

@@ -4,7 +4,6 @@ Pure local logic and fakes: no model or network calls.
 """
 
 from unittest.mock import AsyncMock, MagicMock
-from tests.doubles import built_prompt, manager_double
 
 from app.config.settings import LLMServiceConfig
 from app.context.schemas import ContextBundle, DocumentChunk, RetrievalContext
@@ -18,6 +17,7 @@ from app.prompts.loader import PromptLoader
 from app.prompts.registry import PromptRegistry
 from app.prompts.schemas import ComposedPrompt, PromptSection
 from app.workflow_engine.workflow_result import WorkflowResult
+from tests.doubles import built_prompt, manager_double
 
 WORDS = "alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu "
 

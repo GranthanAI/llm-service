@@ -1,6 +1,5 @@
 """Optional: renders with a real Manim install. Skipped unless MANIM_PYTHON points at an interpreter that has manim + ffmpeg."""
 import os
-import shutil
 from pathlib import Path
 
 import pytest

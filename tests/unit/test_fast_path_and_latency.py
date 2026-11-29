@@ -2,7 +2,6 @@
 
 import asyncio
 from unittest.mock import AsyncMock, MagicMock
-from tests.doubles import built_prompt, manager_double, trimmed_prompt
 
 import pytest
 
@@ -16,6 +15,7 @@ from app.pipeline.request_pipeline import RequestPipeline
 from app.providers.router import GenerationRouter
 from app.request_analyzer.fast_path import is_simple_smalltalk
 from app.utils.circuit_breaker import CircuitBreaker, CircuitBreakerConfig
+from tests.doubles import built_prompt, manager_double, trimmed_prompt
 
 # ---------------------------------------------------------------- matcher
 
@@ -141,7 +141,7 @@ async def test_never_switches_provider_after_tokens_were_emitted():
     primary = _Adapter("nvidia", ["part", "ial"], delay_between=5.0)  # stalls after first token
     fallback = _Adapter("groq", ["SHOULD-NOT-APPEAR"])
     got = []
-    with pytest.raises(Exception):
+    with pytest.raises(Exception):  # noqa: B017 - stall surfaces as a provider-specific timeout; any abort is acceptable here
         async for t in _router(primary, fallback).generate_stream(_prompt()):
             got.append(t)
     assert got == ["part"] and fallback.calls == 0  # no spliced answer

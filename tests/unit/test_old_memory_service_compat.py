@@ -6,13 +6,13 @@ from unittest.mock import AsyncMock
 import pytest
 
 import app.pipeline.request_pipeline  # noqa: F401  (import order: avoids a pre-existing cycle in app.grpc.clients)
+from app.context.schemas import ContextBundle
 from app.grpc.clients.memory_client import MemoryServiceClient
 from app.grpc.proto import memory_pb2
 from app.models.pipeline_context import PipelineContext
 from app.prompts.builder import PromptBuilder
 from app.prompts.loader import PromptLoader
 from app.prompts.registry import PromptRegistry
-from app.context.schemas import ContextBundle
 from app.workflow_engine.workflow_result import WorkflowResult
 
 

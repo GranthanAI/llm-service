@@ -5,18 +5,21 @@ Tests the complete end-to-end flow: PipelineContext creation → Context Collect
 """
 
 import json
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock
 
 import pytest
 
 from app.config.settings import LLMServiceConfig
 from app.context.collector import ContextCollector
-from app.context.schemas import ContextBundle, MemoryContext, Message, GraphContext, RetrievalContext
+from app.context.schemas import (
+    ContextBundle,
+    GraphContext,
+    MemoryContext,
+    Message,
+    RetrievalContext,
+)
 from app.models.execution_plan import (
     ExecutionPlan,
-    IntentCategory,
-    ReasoningMode,
-    Skill,
     UserMode,
 )
 from app.models.pipeline_context import PipelineContext
@@ -25,7 +28,6 @@ from app.request_analyzer.analyzer import RequestAnalyzer
 from app.security.pii import PIIDetector
 from app.security.sanitizer import InputSanitizer
 from app.security.validator import OutputValidator
-
 
 # ---------------------------------------------------------------------------
 # Helpers

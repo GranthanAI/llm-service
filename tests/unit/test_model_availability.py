@@ -1,11 +1,10 @@
 """M2: GET /internal/models/availability: enabled AND credentials AND adapter AND breaker closed."""
 
+import asyncio
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-import asyncio
-
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
@@ -114,9 +113,9 @@ def test_when_the_list_cannot_be_read_it_fails_open():
 
 
 def test_the_gemini_adapter_marks_a_404_as_retired():
+    from app.exceptions.provider import ProviderError
     from app.providers.gemini import GeminiAdapter
     from app.providers.provider_models import provider_models
-    from app.exceptions.provider import ProviderError
 
     adapter = GeminiAdapter(api_key="k", model="gemini-2.5-flash-lite")
     with pytest.raises(ProviderError):

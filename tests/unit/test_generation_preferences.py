@@ -17,7 +17,6 @@ from app.models.generation_preferences import (
 from app.models.pipeline_context import PipelineContext
 from app.models.request import ChatMessageCreatedEvent
 from app.tools.selection import MAX_SELECTED_TOOLS, filter_default_tools
-
 from tests.unit.test_request_pipeline import make_pipeline
 
 
@@ -212,7 +211,11 @@ def test_hinglish_rule_is_specific_and_keeps_code_and_precedence():
 
 
 def test_auto_language_is_unchanged_and_other_languages_keep_the_generic_rule():
-    from app.models.generation_preferences import GenerationPreferences, format_preferences_block, language_reminder
+    from app.models.generation_preferences import (
+        GenerationPreferences,
+        format_preferences_block,
+        language_reminder,
+    )
 
     assert format_preferences_block(GenerationPreferences()) == ""
     assert language_reminder(GenerationPreferences()) is None

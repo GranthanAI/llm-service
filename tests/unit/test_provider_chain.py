@@ -189,7 +189,7 @@ async def test_planning_tries_every_fallback_before_the_nvidia_last_resort_and_t
     primary = _Client("p", exc=RuntimeError("x"))
     fbs = [_Client("a", exc=RuntimeError("x")), _Client("b", reply="not json")]
     nvidia = MagicMock()
-    nvidia.execute = AsyncMock(side_effect=asyncio.TimeoutError())
+    nvidia.execute = AsyncMock(side_effect=TimeoutError())
     plan = await _analyzer(primary, fbs, nvidia).analyze(_ctx())
     assert all(c.calls == 1 for c in fbs) and nvidia.execute.await_count == 1
     assert plan.groq_model_used == "fallback_safe_default"  # never an exception, never a hang
@@ -277,7 +277,7 @@ async def test_a_failing_gemini_does_not_block_the_nvidia_last_resort_or_the_saf
     primary = _Client("p", exc=RuntimeError("x"))
     gemini = _GeminiLike(exc=RuntimeError("invalid api key"))
     nvidia = MagicMock()
-    nvidia.execute = AsyncMock(side_effect=asyncio.TimeoutError())
+    nvidia.execute = AsyncMock(side_effect=TimeoutError())
     analyzer = _analyzer(primary, [], nvidia)
     analyzer.fallback_adapters = [gemini]
     plan = await analyzer.analyze(_ctx())
