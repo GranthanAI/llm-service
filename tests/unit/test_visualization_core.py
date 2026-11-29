@@ -205,9 +205,10 @@ def test_other_json_stays_ordinary_code(body):
 def test_guidance_pins_the_fence_language_and_limits():
     from app.config.settings import LLMServiceConfig
     from app.visualization.guidance import visualization_guidance
-    text = visualization_guidance(LLMServiceConfig(), "smart")
-    if text:                                             # empty when the feature is off for the mode in this environment
-        assert "exactly manim" in text and "max 28" in text and "max 16" in text
+    # Set the flags explicitly: the defaults come from the developer's .env (MANIM_ENABLED etc.).
+    cfg = LLMServiceConfig(visualization_enabled=True, mermaid_enabled=True, manim_enabled=True, visualization_modes="smart")
+    text = visualization_guidance(cfg, "smart")
+    assert "exactly manim" in text and "max 28" in text and "max 16" in text
 
 
 # ---- per-message "Include diagram if necessary" -----------------------------------------------------------------------

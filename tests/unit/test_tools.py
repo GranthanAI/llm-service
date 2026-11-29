@@ -4,6 +4,7 @@ Implements Phase 9 deliverables verification.
 """
 
 import asyncio
+import os
 
 import pytest
 
@@ -195,6 +196,7 @@ async def test_tool_dispatcher_parallel_and_sequential():
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(os.environ.get("LLM_LIVE_SEARCH") != "1", reason="calls the real search providers over the network; set LLM_LIVE_SEARCH=1")
 async def test_web_search_tool_deduplication_and_caching():
     """Verify WebSearchTool deduplicates by domain and uses TTL cache."""
     search_tool = WebSearchTool(api_key="", cache_ttl_seconds=60)

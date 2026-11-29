@@ -30,10 +30,8 @@ def counted(provider: str, action: str = "raised") -> float:
 # --- the TypeError ----------------------------------------------------------------------------------------------------
 
 async def test_the_analysis_client_raises_a_429_not_a_type_error():
-    client = GroqAnalysisClient.__new__(GroqAnalysisClient)
-    client.model, client.timeout_ms, client.logger = "openai/gpt-oss-20b", 1000, MagicMock()
-    client._client = SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(
-        create=lambda **_k: (_ for _ in ()).throw(rate_limited({"retry-after": "2"})))))
+    # Built through the constructor (the client now also has budget / max_tokens attributes set there).
+    client = GroqAnalysisClient(api_key="test", model="openai/gpt-oss-20b", timeout_ms=1000, logger=MagicMock(), client=MagicMock())
 
     async def boom(**_k):
         raise rate_limited({"retry-after": "2"})
