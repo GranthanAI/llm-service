@@ -19,6 +19,24 @@ MAX_SELECTED_TOOLS = 5
 _TEXT_PARAMS = ("query", "prompt", "text", "input", "question")
 
 
+def message_param(schema: ToolSchema) -> str | None:
+    """For a connected-app tool (name "<app>__<tool>") whose ONLY required parameter is one string: that parameter's name,
+    so the user's message can fill it. None for anything else (built-in tools keep the _TEXT_PARAMS rule)."""
+    if "__" not in schema.name:
+        return None
+    params = schema.parameters or {}
+    required = list(params.get("required", []))
+    if len(required) != 1:
+        return None
+    spec = (params.get("properties") or {}).get(required[0]) or {}
+    return required[0] if spec.get("type", "string") == "string" else None
+
+
+def _runnable_from_message(schema: ToolSchema) -> bool:
+    required = list((schema.parameters or {}).get("required", []))
+    return all(r in _TEXT_PARAMS for r in required) or message_param(schema) is not None
+
+
 def describe_tool(schema: ToolSchema) -> dict[str, Any]:
     """Public, UI-safe description of a tool. Contains the schema the tool already publishes to the
     planner; never configuration, credentials, endpoints or provider details."""
@@ -26,7 +44,7 @@ def describe_tool(schema: ToolSchema) -> dict[str, Any]:
     required = list((schema.parameters or {}).get("required", []))
     return {
         "id": schema.name,
-        "name": schema.name.replace("_", " ").replace("-", " ").title(),
+        "name": " ".join(schema.name.replace("_", " ").replace("-", " ").split()).title(),
         "description": schema.user_description or schema.description,
         "version": schema.version,
         "parameters": [
@@ -39,7 +57,7 @@ def describe_tool(schema: ToolSchema) -> dict[str, Any]:
             for name, spec in props.items()
         ],
         # True when the tool can be run directly from the user's message (no extra input needed).
-        "auto_runnable": all(r in _TEXT_PARAMS for r in required),
+        "auto_runnable": _runnable_from_message(schema),
     }
 
 
@@ -75,8 +93,7 @@ def filter_default_tools(selected: list[str] | None, registry: ToolRegistry | No
             tool = registry.get(name)
             ok = tool.is_available()
             if ok:
-                required = list((tool.get_schema().parameters or {}).get("required", []))
-                ok = all(r in _TEXT_PARAMS for r in required)
+                ok = _runnable_from_message(tool.get_schema())
         if ok and len(kept) < MAX_SELECTED_TOOLS:
             kept.append(name)
         else:
@@ -121,7 +138,7 @@ def build_selected_calls(
         required = list((schema.parameters or {}).get("required", []))
         params: dict[str, Any] = {}
         for r in required:
-            if r in _TEXT_PARAMS:
+            if r in _TEXT_PARAMS or r == message_param(schema):
                 params[r] = user_message
             else:
                 raise InvalidToolSelectionError([name], f"it needs a '{r}' value that cannot be provided from chat")

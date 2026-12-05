@@ -51,7 +51,11 @@ def make_search_node(
                         parallel=False,
                         required=False,
                     )
-                ]
+                ],
+                trace_id=state.get("trace_id", ""),
+                user_id=state.get("user_id", ""),
+                conversation_id=state.get("conversation_id", ""),
+                request_message_id=state.get("message_id", ""),
             )
 
             duration = time.perf_counter() - start

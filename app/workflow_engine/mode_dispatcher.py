@@ -103,6 +103,11 @@ class ModeDispatcher:
             else []
         )
         return {
+            "conversation_id": ctx.conversation_id,
+            "user_id": ctx.user_id,
+            "request_id": ctx.request_id,
+            "trace_id": ctx.trace_id,
+            "message_id": ctx.message_id,
             "mode": plan.mode.value if hasattr(plan.mode, "value") else str(plan.mode),
             "user_message": ctx.user_message,
             "conversation_history": list(history),

@@ -23,6 +23,8 @@ class ToolSchema(BaseModel):
     # False = planner/mode-only capability (e.g. covered by a response mode): not offered for manual selection.
     user_selectable: bool = True
     examples: list[dict[str, Any]] = Field(default_factory=list)
+    # "write" = changes something in a connected app (needs the user's approval); "read" otherwise.
+    risk: str = "read"
 
 
 class ToolParams(BaseModel):
@@ -33,6 +35,7 @@ class ToolParams(BaseModel):
     trace_id: str | None = None
     user_id: str | None = None
     conversation_id: str | None = None
+    request_message_id: str | None = None      # the user's message this call serves (idempotency / audit)
 
 
 class ToolResult(BaseModel):

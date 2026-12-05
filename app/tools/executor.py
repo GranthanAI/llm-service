@@ -12,6 +12,7 @@ from app.config.logging import get_logger
 from app.models.tool import ToolParams, ToolResult
 from app.tools.base import BaseTool
 from app.tools.normalizer import ToolNormalizer
+from app.utils.metrics import TOOL_CALLS, TOOL_DURATION
 from app.utils.tracing import trace_span
 
 
@@ -66,6 +67,7 @@ class ToolExecutor:
             )
             latency_ms = (time.perf_counter() - start_time) * 1000.0
             result.latency_ms = latency_ms
+            self._observe(tool, "ok" if result.success else "error", latency_ms)
 
             self.logger.info(
                 "Tool execution completed",
@@ -78,6 +80,7 @@ class ToolExecutor:
         except TimeoutError:
             latency_ms = (time.perf_counter() - start_time) * 1000.0
             error_msg = f"Tool timed out after {effective_timeout}ms"
+            self._observe(tool, "timeout", latency_ms)
             self.logger.warning(
                 "Tool execution timed out",
                 tool_name=tool.name,
@@ -92,6 +95,7 @@ class ToolExecutor:
 
         except Exception as exc:
             latency_ms = (time.perf_counter() - start_time) * 1000.0
+            self._observe(tool, "error", latency_ms)
             self.logger.error(
                 "Tool execution raised an unhandled exception",
                 tool_name=tool.name,
@@ -104,3 +108,13 @@ class ToolExecutor:
                 error_message=f"Tool error: {exc!s}",
                 latency_ms=latency_ms,
             )
+
+    @staticmethod
+    def _observe(tool: BaseTool, status: str, latency_ms: float) -> None:
+        """Per-tool call counter and duration, labelled kind=connector for the user's connected apps."""
+        kind = getattr(tool, "kind", "builtin")
+        try:
+            TOOL_CALLS.labels(tool_name=tool.name, status=status, kind=kind).inc()
+            TOOL_DURATION.labels(tool_name=tool.name, kind=kind).observe(latency_ms / 1000.0)
+        except Exception:  # noqa: BLE001 - telemetry never affects a tool call
+            pass

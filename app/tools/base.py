@@ -24,6 +24,7 @@ class BaseTool(ABC):
     version: str = "1.0.0"
     timeout_ms: int = 5000
     is_async: bool = True
+    kind: str = "builtin"       # metrics label; "connector" for the user's connected apps
 
     @abstractmethod
     async def execute(self, params: ToolParams) -> ToolResult:

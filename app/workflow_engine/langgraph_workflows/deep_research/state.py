@@ -33,6 +33,8 @@ class DeepResearchGraphState(TypedDict):
     conversation_id: str
     user_id: str
     request_id: str
+    trace_id: str
+    message_id: str          # the user message being answered (sent to connector-service as request_message_id)
     mode: Literal["deep_research"]
 
     # Inputs

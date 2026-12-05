@@ -51,6 +51,8 @@ from app.request_analyzer.analyzer import RequestAnalyzer
 from app.request_analyzer.groq_client import GroqAnalysisClient
 from app.request_analyzer.prompt_template import AnalysisPromptBuilder
 from app.services.streaming_service import StreamingEngine
+from app.tools.connector import ConnectorToolset
+from app.tools.connector_client import ConnectorClient
 from app.tools.dispatcher import ToolDispatcher
 from app.tools.executor import ToolExecutor
 from app.tools.registry import ToolRegistry
@@ -174,6 +176,14 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     tool_dispatcher = ToolDispatcher(registry=tool_registry, executor=ToolExecutor())
     container.tool_registry = tool_registry
     container.tool_dispatcher = tool_dispatcher
+    # Connected apps (Notion, GitHub, ...): per-request tools served by connector-service. Off = nothing is contacted.
+    connector_toolset = None
+    if config.enable_connectors:
+        connector_client = ConnectorClient(
+            config.connector_service_url, config.connector_service_token.get_secret_value(),
+            list_timeout_ms=config.connector_list_timeout_ms, call_timeout_ms=config.connector_call_timeout_ms)
+        container.connector_client = connector_client
+        connector_toolset = ConnectorToolset(connector_client, call_timeout_ms=config.connector_call_timeout_ms)
 
     # 7. Initialize Request Analyzer (Phase 6)
     # NVIDIA adapter is constructed here (ahead of its normal Phase 15 slot
@@ -235,6 +245,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         ),
         config=config,
         nvidia_adapter=nvidia_adapter,
+        tool_registry=tool_registry,
         fallback_clients=analysis_fallbacks,
     )
 
@@ -438,6 +449,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         tool_registry=tool_registry,
         tool_dispatcher=tool_dispatcher,
         group_chains=group_chains,
+        connector_toolset=connector_toolset,
     )
     container.request_pipeline = request_pipeline
     chat_consumer = ChatConsumer(pipeline=request_pipeline)
@@ -480,6 +492,11 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         if getattr(container, "billing_client", None):
             try:
                 await container.billing_client.close()
+            except Exception:
+                pass
+        if getattr(container, "connector_client", None):
+            try:
+                await cast(Any, container.connector_client).aclose()
             except Exception:
                 pass
         # Close gRPC connection pools

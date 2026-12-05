@@ -62,6 +62,7 @@ class Container:
         # Tool Framework (Phase 9)
         self.tool_registry: ToolRegistry | None = None
         self.tool_dispatcher: ToolDispatcher | None = None
+        self.connector_client: Any | None = None       # ConnectorClient when ENABLE_CONNECTORS
 
         # Workflow Engine & Dispatcher (Phase 7)
         self.mode_dispatcher: ModeDispatcher | None = None

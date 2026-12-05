@@ -56,7 +56,13 @@ class WebSearchHandler:
                 tools_count=len(tools),
                 conversation_id=ctx.conversation_id,
             )
-            tool_outputs = await self.tool_dispatcher.dispatch(tools)
+            tool_outputs = await self.tool_dispatcher.dispatch(
+                tools,
+                trace_id=ctx.trace_id,
+                user_id=ctx.user_id,
+                conversation_id=ctx.conversation_id,
+                request_message_id=ctx.message_id,
+            )
 
         history = (
             ctx.context_bundle.memory.short_term_messages

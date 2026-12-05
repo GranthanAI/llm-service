@@ -92,13 +92,13 @@ GENERATION_FALLBACK_TOTAL = Counter(
 TOOL_CALLS = Counter(
     "llm_tool_calls_total",
     "Tool execution count",
-    ["tool_name", "status"],
+    ["tool_name", "status", "kind"],      # kind: builtin | connector
 )
 
 TOOL_DURATION = Histogram(
     "llm_tool_duration_seconds",
     "Tool execution duration",
-    ["tool_name"],
+    ["tool_name", "kind"],
     buckets=[0.01, 0.05, 0.1, 0.5, 1.0, 5.0],
 )
 

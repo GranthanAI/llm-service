@@ -15,7 +15,9 @@ from app.workflow_engine.workflow_result import ModeHandlerOutput
 class ToolDispatcherProtocol(Protocol):
     """Protocol for dispatching tool calls from Mode Handlers."""
 
-    async def dispatch(self, tools: list[ToolCall]) -> list[ToolResult]: ...
+    async def dispatch(
+        self, tools: list[ToolCall], trace_id: str = "", user_id: str = "", conversation_id: str = "", request_message_id: str = ""
+    ) -> list[ToolResult]: ...
 
 
 class PromptRegistryProtocol(Protocol):

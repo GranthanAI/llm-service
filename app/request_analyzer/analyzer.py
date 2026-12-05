@@ -5,6 +5,7 @@ Implements LLD v2.0 Section 10 and HLD v2.0 Section 9.
 
 import asyncio
 import json
+import re
 import time
 from typing import Any
 
@@ -21,6 +22,13 @@ from app.request_analyzer.safe_default import SafeDefaultFactory
 from app.utils.circuit_breaker import CircuitBreaker, CircuitBreakerConfig
 from app.utils.retry import RetryManager, RetryPolicy
 from app.utils.tracing import trace_span
+
+# The user explicitly asks to create / change something (not merely to look something up).
+_WRITE_INTENT = re.compile(
+    r"\b(create|add|append|write|post|comment|update|edit|change|modify|rename|move|delete|remove|archive|close|reopen|"
+    r"open an? (issue|pull request|pr)|make (a|an|the)|new (page|issue|task|note)|save (this|it|that)|log (this|it))\b",
+    re.IGNORECASE,
+)
 
 
 async def _reserve(client, messages):
@@ -40,6 +48,8 @@ class RequestAnalyzer:
     call, never to response generation.
     """
 
+    tool_registry: Any | None = None      # class default: instances built without __init__ (test doubles) have none
+
     def __init__(
         self,
         groq_client: GroqAnalysisClient,
@@ -51,7 +61,10 @@ class RequestAnalyzer:
         fallback_clients: list[GroqAnalysisClient] | None = None,
         fallback_adapters: list | None = None,
         logger: structlog.stdlib.BoundLogger | None = None,
+        tool_registry: Any | None = None,
     ):
+        # Read for the per-request tool overlay (the user's connected apps); None = no tools beyond the prompt's own.
+        self.tool_registry = tool_registry
         self.groq_client: GroqAnalysisClient = groq_client
         self.prompt_builder: AnalysisPromptBuilder = prompt_builder or AnalysisPromptBuilder()
         self.circuit_breaker: CircuitBreaker = circuit_breaker or CircuitBreaker(
@@ -83,6 +96,8 @@ class RequestAnalyzer:
         retries the same analysis via NVIDIA before giving up to SafeDefaultPlan.
         """
         start_time = time.perf_counter()
+        if tools_schema is None and self.tool_registry is not None and self.tool_registry.has_request_tools():
+            tools_schema = self.tool_registry.get_all_schemas()      # built-in + this user's connector tools
         messages = self.prompt_builder.build_prompt(ctx, tools_schema)
         groq_exc: Exception | None = None
 
@@ -274,6 +289,22 @@ class RequestAnalyzer:
         # Override Rule 2: Web search feature flag enforcement
         if not self.config.enable_web_search and plan.tools:
             plan.tools = [t for t in plan.tools if t.tool_name != "web_search"]
+
+        # Override Rule 2b: connected-app tools. A call to a "<app>__<tool>" that is not among this user's tools is
+        # dropped (the model invented it or it belongs to an app the user has not connected); a write tool is kept only
+        # when the user's own message asks to create / change something.
+        if plan.tools and self.tool_registry is not None:
+            kept = []
+            for call in plan.tools:
+                if "__" in call.tool_name:
+                    if not self.tool_registry.is_enabled(call.tool_name):
+                        self.logger.info("Safety override applied: planned tool is not available to this user", tool=call.tool_name)
+                        continue
+                    if self.tool_registry.get(call.tool_name).get_schema().risk == "write" and not _WRITE_INTENT.search(ctx.user_message):
+                        self.logger.info("Safety override applied: write tool dropped, the user did not ask for a change", tool=call.tool_name)
+                        continue
+                kept.append(call)
+            plan.tools = kept
 
         # Override Rule 3: Smart graph iteration cap
         if plan.mode == UserMode.SMART:

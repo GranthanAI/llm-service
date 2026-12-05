@@ -74,6 +74,11 @@ class PipelineContext(BaseModel):
     # Request Analysis (set by RequestAnalyzer)
     plan: ExecutionPlan | None = None
 
+    # Connected apps: the per-request approval state shared by this request's connector tools, and the FIRST action
+    # waiting for the user's approval ({action_id, app_id, summary, expires_at}); set after the workflow ran.
+    connector_state: Any = Field(default=None, exclude=True)
+    connector_action: dict[str, str] | None = None
+
     # Post-dispatch (set during Generation / Streaming / Publishing)
     engine_type: str | None = None  # "mode_handler" | "langgraph"
     selected_provider: str | None = None  # "nvidia" | "gemini"

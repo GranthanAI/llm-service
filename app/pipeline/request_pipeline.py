@@ -34,6 +34,7 @@ from app.request_analyzer.safe_default import SafeDefaultFactory
 from app.security.pii import PIIDetector
 from app.security.sanitizer import InputSanitizer
 from app.services.streaming_service import StreamingEngine
+from app.tools.action_fence import guard_action_fence
 from app.tools.query_rewrite import SearchQueryRewriter
 from app.tools.selection import (
     build_selected_calls,
@@ -74,6 +75,7 @@ class RequestPipeline:
         tool_dispatcher: Any | None = None,
         query_rewriter: SearchQueryRewriter | None = None,
         group_chains: Any | None = None,
+        connector_toolset: Any | None = None,
     ):
         self.context_collector = context_collector
         self.request_analyzer = request_analyzer
@@ -90,6 +92,8 @@ class RequestPipeline:
         self.logger = logger or get_logger("request_pipeline")
         self.tool_registry = tool_registry
         self.tool_dispatcher = tool_dispatcher
+        # ConnectorToolset: the user's connected apps as per-request tools. None = connectors off (ENABLE_CONNECTORS).
+        self.connector_toolset = connector_toolset
         # GroupChainBuilder (billing model groups); None = group routing not configured.
         self.group_chains = group_chains
         # Default: rewrite follow-up search queries with the analyzer's Groq client when one exists.
@@ -108,9 +112,20 @@ class RequestPipeline:
     async def run(self, event: ChatMessageCreatedEvent) -> None:
         """One request = one usage collector (a ContextVar, so shared adapters report into the right request)."""
         with use_collector(UsageCollector(model_resolver=self._catalog_model)):
-            await self._run(event)
+            if self.connector_toolset is None or self.tool_registry is None:
+                await self._run(event)
+                return
+            # The user's connected-app tools exist for THIS request only: the whole request (analysis, selected tools,
+            # handlers, LangGraph graphs, generation) runs inside the overlay, and it is gone when the request ends.
+            try:
+                tools, state = await self.connector_toolset.for_user(event.user_id)
+            except Exception as exc:  # noqa: BLE001 - connectors never stop a chat answer
+                self.logger.warning("connectors_unavailable", error=type(exc).__name__)
+                tools, state = [], None
+            with self.tool_registry.request_tools(tools):
+                await self._run(event, connector_state=state)
 
-    async def _run(self, event: ChatMessageCreatedEvent) -> None:
+    async def _run(self, event: ChatMessageCreatedEvent, connector_state: Any = None) -> None:
         """
         Executes the full canonical pipeline for one chat.message.created event.
         Never raises — on failure, publishes an error-variant chat.response.generated
@@ -119,6 +134,7 @@ class RequestPipeline:
         request_id = generate_request_id()
         ctx = PipelineContext.from_event(event, request_id=request_id)
         ctx.usage_collector = current_collector()
+        ctx.connector_state = connector_state
         t_start = time.perf_counter()
         # Timing fields (ms). Never contains message content.
         timing: dict[str, float | bool | str | None] = {
@@ -248,6 +264,7 @@ class RequestPipeline:
                     trace_id=ctx.trace_id,
                     user_id=ctx.user_id,
                     conversation_id=ctx.conversation_id,
+                    request_message_id=ctx.message_id,
                 )
                 result.tool_outputs.extend(forced)
                 self.logger.info(
@@ -256,6 +273,8 @@ class RequestPipeline:
                     tools=[c.tool_name for c in selected_calls],
                     succeeded=[r.tool_name for r in forced if r.success],
                 )
+            if ctx.connector_state is not None:
+                ctx.connector_action = ctx.connector_state.action      # the first action waiting for approval, if any
             t = _lap("workflow_ms", t)
 
             # 5. Prompt Build
@@ -292,6 +311,9 @@ class RequestPipeline:
                 params["think"] = True
             router = group_chain if group_chain is not None else self.generation_router
             token_iter = self._track_route(router.generate_stream(trimmed, params), params, ctx)
+            if self.connector_toolset is not None:
+                # Only the service may write the approval-card fence: drop one the model wrote, append ours at the very end.
+                token_iter = guard_action_fence(token_iter, lambda: ctx.connector_action)
 
             # 8. Streaming Engine: publishes chat.response.chunk incrementally, then
             # chat.response.generated + memory.update.requested on completion.

@@ -41,6 +41,7 @@ class ToolDispatcher:
         trace_id: str = "",
         user_id: str = "",
         conversation_id: str = "",
+        request_message_id: str = "",
     ) -> list[ToolResult]:
         """
         Dispatch a collection of tool calls following the LLD Section 15.4 algorithm.
@@ -64,14 +65,14 @@ class ToolDispatcher:
         # 2. Execute parallel group concurrently
         if parallel_group:
             parallel_results = await self._dispatch_parallel(
-                parallel_group, trace_id, user_id, conversation_id
+                parallel_group, trace_id, user_id, conversation_id, request_message_id
             )
             results.extend(parallel_results)
 
         # 3. Execute sequential group in strict order
         if sequential_group:
             sequential_results = await self._dispatch_sequential(
-                sequential_group, trace_id, user_id, conversation_id
+                sequential_group, trace_id, user_id, conversation_id, request_message_id
             )
             results.extend(sequential_results)
 
@@ -83,9 +84,10 @@ class ToolDispatcher:
         trace_id: str,
         user_id: str,
         conversation_id: str,
+        request_message_id: str = "",
     ) -> list[ToolResult]:
         """Execute parallel tools via asyncio.gather."""
-        tasks = [self._execute_single_tool(t, trace_id, user_id, conversation_id) for t in tools]
+        tasks = [self._execute_single_tool(t, trace_id, user_id, conversation_id, request_message_id) for t in tools]
         raw_results = await asyncio.gather(*tasks, return_exceptions=True)
 
         results: list[ToolResult] = []
@@ -129,12 +131,13 @@ class ToolDispatcher:
         trace_id: str,
         user_id: str,
         conversation_id: str,
+        request_message_id: str = "",
     ) -> list[ToolResult]:
         """Execute sequential tools in deterministic order."""
         results: list[ToolResult] = []
         for tool_call in tools:
             try:
-                res = await self._execute_single_tool(tool_call, trace_id, user_id, conversation_id)
+                res = await self._execute_single_tool(tool_call, trace_id, user_id, conversation_id, request_message_id)
                 if not res.success and tool_call.required:
                     self.logger.error(
                         "Required sequential tool execution failed",
@@ -166,6 +169,7 @@ class ToolDispatcher:
         trace_id: str,
         user_id: str,
         conversation_id: str,
+        request_message_id: str = "",
     ) -> ToolResult:
         """Fetch tool from registry and delegate to executor."""
         try:
@@ -187,5 +191,6 @@ class ToolDispatcher:
             trace_id=trace_id,
             user_id=user_id,
             conversation_id=conversation_id,
+            request_message_id=request_message_id or None,
         )
         return await self.executor.execute(tool=tool, params=params)

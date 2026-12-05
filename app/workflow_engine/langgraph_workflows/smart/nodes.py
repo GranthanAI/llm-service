@@ -202,7 +202,13 @@ def make_execution_node(
 
             satisfied_id = next_call.params.get("sub_task_id")
             clean = next_call.model_copy(update={"params": {k: v for k, v in next_call.params.items() if k != "sub_task_id"}})
-            results = await tool_dispatcher.dispatch([clean])
+            results = await tool_dispatcher.dispatch(
+                [clean],
+                trace_id=state.get("trace_id", ""),
+                user_id=state.get("user_id", ""),
+                conversation_id=state.get("conversation_id", ""),
+                request_message_id=state.get("message_id", ""),
+            )
 
             duration = time.perf_counter() - start
             LANGGRAPH_NODE_DURATION.labels(graph="smart", node="execution").observe(duration)

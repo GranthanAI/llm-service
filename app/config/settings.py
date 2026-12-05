@@ -127,6 +127,15 @@ class LLMServiceConfig(BaseSettings):
     # Token billing-service presents (X-Service-Token) to GET /internal/models/availability. Empty = the route refuses.
     internal_service_token: SecretStr = Field(default=SecretStr(""))
 
+    # Connectors (the user's connected apps, served by connector-service). Off by default: with it off nothing here is
+    # contacted, no tool is added and every code path behaves exactly as before.
+    enable_connectors: bool = False
+    connector_service_url: str = "http://127.0.0.1:8011"
+    connector_service_token: SecretStr = Field(default=SecretStr(""))     # the "llm:" token of connector-service's INTERNAL_SERVICE_TOKENS
+    connector_list_timeout_ms: int = Field(default=1500, ge=100)
+    connector_call_timeout_ms: int = Field(default=15000, ge=1000)
+    connector_result_budget_chars: int = Field(default=24000, ge=1000)    # all connector text in one answer's prompt
+
     # ---- Context budget (application policy; independent of provider rate limits) ----
     # Max tokens one request's effective context may use (system + history + memory + retrieval + tools + output
     # reserve + safety margin). The model's real window is a second, independent ceiling: both must hold.
@@ -353,6 +362,17 @@ class LLMServiceConfig(BaseSettings):
         if not 0.0 <= v < 0.5:
             raise ValueError("context_token_safety_margin must be in [0, 0.5)")
         return v
+
+    @model_validator(mode="after")
+    def _connectors_are_safe_in_production(self):
+        """Connectors on in production need a token and a URL that is not loopback."""
+        if self.enable_connectors and self.environment == "production":
+            if not self.connector_service_token.get_secret_value():
+                raise ValueError("ENABLE_CONNECTORS in production requires CONNECTOR_SERVICE_TOKEN")
+            url = self.connector_service_url.lower()
+            if "127.0.0.1" in url or "localhost" in url:
+                raise ValueError("ENABLE_CONNECTORS in production requires CONNECTOR_SERVICE_URL to point at connector-service, not loopback")
+        return self
 
     @model_validator(mode="after")
     def _context_policy_is_consistent(self):

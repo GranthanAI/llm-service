@@ -6,6 +6,8 @@ persistence, replay and older clients keep working): visual blocks are fenced co
 or `manim`. This module is the single, strict parser/validator of that form:
 
     text      free Markdown
+    connectoraction  a card for an action in one of the user's connected apps that waits for their approval (appended by
+              the service after generation; never counted as a visual block)
     mermaid   a Mermaid diagram source (rendered in the browser after validation + sanitisation)
     manim     a JSON animation specification (rendered by an isolated worker from approved templates)
     invalid   a block that was recognised but malformed: it never invalidates its text siblings and renders as a fallback
@@ -46,6 +48,12 @@ class ManimBlock(BaseModel):
     spec: dict
 
 
+class ConnectorActionBlock(BaseModel):
+    id: str
+    type: Literal["connectoraction"] = "connectoraction"
+    action_id: str
+
+
 class InvalidBlock(BaseModel):
     id: str
     type: Literal["invalid"] = "invalid"
@@ -54,7 +62,7 @@ class InvalidBlock(BaseModel):
     original: str          # the fenced text as the model wrote it (shown as a plain code block fallback)
 
 
-Block = Annotated[TextBlock | MermaidBlock | ManimBlock | InvalidBlock, Field(discriminator="type")]
+Block = Annotated[TextBlock | MermaidBlock | ManimBlock | ConnectorActionBlock | InvalidBlock, Field(discriminator="type")]
 
 
 class ParsedResponse(BaseModel):
@@ -64,6 +72,31 @@ class ParsedResponse(BaseModel):
     @property
     def visual_blocks(self) -> list[Block]:
         return [b for b in self.blocks if b.type in ("mermaid", "manim")]
+
+
+ACTION_FENCE_LANG = "connectoraction"
+# A whole ```connectoraction ... ``` fence (and the blank lines before it).
+ACTION_FENCE_RE = re.compile(r"\n*```connectoraction[^\n]*\n.*?```[ \t]*\n?", re.DOTALL | re.IGNORECASE)
+ACTION_CARD_PLACEHOLDER = "[an action card was shown to the user]"
+
+
+def action_fence(action_id: str) -> str:
+    """The exact text appended to an answer that has an action waiting for approval."""
+    return f'\n\n```connectoraction\n{{"action_id": "{action_id}"}}\n```\n'
+
+
+def replace_action_fence(text: str) -> str:
+    """For history shown to the model: the card is UI, not content."""
+    if ACTION_FENCE_LANG not in (text or "").lower():
+        return text
+    return ACTION_FENCE_RE.sub(lambda _m: f"\n{ACTION_CARD_PLACEHOLDER}\n", text)
+
+
+def strip_action_fence(text: str) -> str:
+    """Remove any fence the model wrote itself (only the service may add one)."""
+    if ACTION_FENCE_LANG not in (text or "").lower():
+        return text
+    return ACTION_FENCE_RE.sub("", text)
 
 
 def _clean_title(value: object) -> str | None:
@@ -114,6 +147,21 @@ def parse_response_blocks(
         lang = (m.group("info").strip().split() or [""])[0].lower() if m else ""
         if m and lang in ("json", "") and _is_manim_spec(lines, i, m.group("fence")):
             lang = "manim"       # models sometimes tag the spec ```json; it is still a Manim spec and must render
+        if m and lang == ACTION_FENCE_LANG:
+            fence = m.group("fence")
+            close = next((j for j in range(i + 1, len(lines))
+                          if lines[j].strip().startswith(fence[0] * len(fence)) and set(lines[j].strip()) == {fence[0]}), None)
+            if close is not None:
+                try:
+                    payload = json.loads("\n".join(lines[i + 1:close]))
+                    action_id = payload.get("action_id") if isinstance(payload, dict) else None
+                except (ValueError, RecursionError):
+                    action_id = None
+                if isinstance(action_id, str) and 0 < len(action_id) <= 64:
+                    flush_text()
+                    blocks.append(ConnectorActionBlock(id=f"b{len(blocks) + 1}", action_id=action_id))   # not a visual block
+                    i = close + 1
+                    continue
         if not m or lang not in ("mermaid", "manim"):
             buffer.append(lines[i])
             i += 1
