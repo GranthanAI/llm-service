@@ -4,14 +4,40 @@ Implements LLD v2.0 Section 10.2.
 """
 
 import json
+import re
 from typing import Any
 
 from app.models.pipeline_context import PipelineContext
 
+_ACCOUNT = re.compile(r"Connected [\w .-]+? account: ([^.]+(?:\.[\w-]+)*)\.")
+
 CONNECTOR_RULES = """
-- Tools named "<app>__<tool>" read or change the user's own connected apps. Use one only when the message is about that app's data (see its "when_to_use"); never for general knowledge or the open web.
+- Tools named "<app>__<tool>" read or change the user's own connected apps (listed under "Connected Apps"). Use one when the message is about, or can only be answered from, that app's data (see its "when_to_use"); never for general knowledge or the open web.
+- The user does not have to name the app. A question about the user's or their team's own project, repository, code, issues, pages or documents ("our", "we", "my", a project or product name) is a question about connected-app data: plan a search tool with a short keyword query rather than planning no tool. Do not leave it to the answer step, which cannot look anything up.
 - A tool with "risk": "write" changes something in the app: plan it ONLY when the user explicitly asks to create or change something in that app. Searching or reading is never a reason to plan a write tool. Plan at most one write tool.
 - To read a specific item you may plan a search tool first and a fetch tool afterwards; a fetch needs an id the user gave or a search returned, so plan it only if you already have it."""
+
+
+def connected_apps_block(tools_schema: list[dict[str, Any]] | None) -> str:
+    """A short "Connected Apps" section: which apps the user has connected, as which account, and what the tools can do."""
+    apps: dict[str, dict[str, Any]] = {}
+    for t in tools_schema or []:
+        name = str(t.get("name", ""))
+        if "__" not in name:
+            continue
+        app_id, tool = name.split("__", 1)
+        entry = apps.setdefault(app_id, {"account": "", "read": [], "write": []})
+        match = _ACCOUNT.search(str(t.get("description", "")))
+        if match and not entry["account"]:
+            entry["account"] = match.group(1).strip()[:64]
+        entry["write" if t.get("risk") == "write" else "read"].append(tool)
+    if not apps:
+        return ""
+    lines = ["\n## Connected Apps", "The user has connected these apps; their tools are listed above as <app>__<tool>."]
+    for app_id, e in sorted(apps.items()):
+        who = f" (account: {e['account']})" if e["account"] else ""
+        lines.append(f"- {app_id}{who}: read {', '.join(e['read']) or 'none'}" + (f"; actions {', '.join(e['write'])}" if e["write"] else ""))
+    return "\n".join(lines) + "\n"
 
 
 class AnalysisPromptBuilder:
@@ -32,7 +58,7 @@ class AnalysisPromptBuilder:
 
 ## Available Tools
 {tools_json_schema}
-
+{connected_apps}
 ## Tool Use Rules
 - Plan a tool only when it is needed to answer correctly; plain questions, math, rewriting and anything about attached documents need no tool. An empty "tools" list is correct for most messages.
 - Use only tools listed above, with parameters that follow their schema. Derive parameters from the user's message; never invent values. If a required value is missing, plan no tool.
@@ -120,6 +146,7 @@ class AnalysisPromptBuilder:
             formatted_graph=formatted_graph,
             formatted_retrieval=formatted_retrieval,
             tools_json_schema=tools_json,
+            connected_apps=connected_apps_block(tools_schema),
             connector_rules=CONNECTOR_RULES if any("__" in str(t.get("name", "")) for t in (tools_schema or [])) else "",
             mode_hint=mode_hint_str,
         )
