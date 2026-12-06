@@ -13,9 +13,24 @@ _ACCOUNT = re.compile(r"Connected [\w .-]+? account: ([^.]+(?:\.[\w-]+)*)\.")
 
 CONNECTOR_RULES = """
 - Tools named "<app>__<tool>" read or change the user's own connected apps (listed under "Connected Apps"). Use one when the message is about, or can only be answered from, that app's data (see its "when_to_use"); never for general knowledge or the open web.
-- The user does not have to name the app. A question about the user's or their team's own project, repository, code, issues, pages or documents ("our", "we", "my", a project or product name) is a question about connected-app data: plan a search tool with a short keyword query rather than planning no tool. Do not leave it to the answer step, which cannot look anything up.
+- The user does not have to name the app. A question about the user's or their team's own project, repository, code, issues, pages or documents ("our", "we", "my", a company, product or service name) is a question about connected-app data: plan a search tool rather than no tool. The answer step cannot look anything up, so a missing tool means a wrong "I don't know" answer.
+- Search queries are short and scoped (org:NAME or user:LOGIN, plus a keyword), never the whole message. A company name written with spaces is usually one login without spaces ("Acme Labs" = org:AcmeLabs).
+- Examples. "What does our billing-service depend on?" (the user's company is Acme Labs) -> plan github__search_repositories with {"query": "org:AcmeLabs billing-service"}. "Show my open issues" -> plan the issues tool. "Explain recursion" or "what is OAuth?" -> no connector tool.
 - A tool with "risk": "write" changes something in the app: plan it ONLY when the user explicitly asks to create or change something in that app. Searching or reading is never a reason to plan a write tool. Plan at most one write tool.
 - To read a specific item you may plan a search tool first and a fetch tool afterwards; a fetch needs an id the user gave or a search returned, so plan it only if you already have it."""
+
+
+# Fields the planner never reads (they are for the UI / versioning); every one costs input tokens on every request.
+_PLANNER_SKIPS = ("user_description", "user_selectable", "version")
+
+
+def slim_tools_json(tools_schema: list[dict[str, Any]] | None) -> str:
+    """The tool list as compact JSON without the fields the planner does not use (about a third fewer input tokens)."""
+    slim = [
+        {k: v for k, v in t.items() if k not in _PLANNER_SKIPS and not (k == "examples" and not v)}
+        for t in tools_schema or []
+    ]
+    return json.dumps(slim, separators=(",", ":"))
 
 
 def connected_apps_block(tools_schema: list[dict[str, Any]] | None) -> str:
@@ -135,7 +150,7 @@ class AnalysisPromptBuilder:
                 formatted_retrieval = "\n".join(lines)
 
         # 4. Format tools
-        tools_json = json.dumps(tools_schema or [], indent=2)
+        tools_json = slim_tools_json(tools_schema)
 
         # 5. Format mode hint
         mode_hint_str = ctx.mode_hint.value if ctx.mode_hint else "none"

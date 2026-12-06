@@ -38,3 +38,15 @@ def test_prompt_without_connected_apps_is_unchanged() -> None:
     ctx = PipelineContext(user_message="hi", user_id="u", conversation_id="c", message_id="m", request_id="r")
     system = AnalysisPromptBuilder().build_prompt(ctx, [_GITHUB[2]])[0]["content"]
     assert "Connected Apps" not in system and "does not have to name the app" not in system
+
+
+def test_planner_tool_json_is_compact_and_drops_ui_fields() -> None:
+    import json
+
+    from app.request_analyzer.prompt_template import slim_tools_json
+
+    tool = {"name": "a__b", "description": "d", "version": "1", "user_description": "u", "user_selectable": True, "examples": [], "risk": "read", "parameters": {"type": "object"}}
+    out = slim_tools_json([tool])
+    assert ": " not in out and "\n" not in out
+    assert json.loads(out) == [{"name": "a__b", "description": "d", "risk": "read", "parameters": {"type": "object"}}]
+    assert slim_tools_json(None) == "[]"
