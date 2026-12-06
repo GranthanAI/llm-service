@@ -3,17 +3,20 @@ Tool Registry.
 Implements LLD v2.0 Section 15.2.
 """
 
-from collections.abc import Iterable, Iterator
+import asyncio
+from collections.abc import Iterable, Iterator, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
 from typing import Any
 
 import structlog
 
+from app.agent.tool_call import ToolCall, ToolOutcome, ToolSpec
 from app.config.logging import get_logger
 from app.exceptions.tool import UnknownToolError
 from app.models.tool import ToolSchema
 from app.tools.base import BaseTool
+from app.tools.provider import ToolContext, ToolProvider
 
 # Tools that exist only for the request being served (the user's connected apps). A ContextVar, not registry state:
 # concurrent requests of different users never see each other's tools, and asyncio tasks (LangGraph nodes included) copy it.
@@ -111,3 +114,61 @@ class ToolRegistry:
             for name, tool in self._tools.items()
             if name in self._enabled
         ] + [t.get_schema().model_dump() for n, t in self._extra().items() if n not in self._tools]
+
+
+class RequestToolset:
+    """The tools of ONE request: the composite of every ToolProvider's list for this user and mode.
+
+    Built per request, never registered anywhere global, gone when the request ends. The agent loop offers `specs` to the
+    model and sends each of the model's calls to `call()`, which routes it to the provider that listed that name. Smart and
+    deep-research graph nodes use the same object, so there is no second path to the connected apps."""
+
+    def __init__(self, providers: Sequence[ToolProvider], ctx: ToolContext, logger: structlog.stdlib.BoundLogger | None = None):
+        self.ctx = ctx
+        self._providers = list(providers)
+        self._owner: dict[str, ToolProvider] = {}
+        self._specs: dict[str, ToolSpec] = {}
+        self.logger = logger or get_logger("request_toolset")
+        self.prepared = False
+
+    async def prepare(self) -> "RequestToolset":
+        """List every provider (concurrently). A provider that fails to list contributes nothing: tools never stop an answer."""
+        results = await asyncio.gather(*(p.list_for(self.ctx) for p in self._providers), return_exceptions=True)
+        for provider, listed in zip(self._providers, results, strict=True):
+            if isinstance(listed, BaseException):
+                self.logger.warning("tool_provider_unavailable", provider=type(provider).__name__, error=type(listed).__name__)
+                continue
+            for spec in listed:
+                if spec.name not in self._owner:        # the first provider to list a name owns it
+                    self._owner[spec.name] = provider
+                    self._specs[spec.name] = spec
+        self.prepared = True
+        return self
+
+    @property
+    def specs(self) -> list[ToolSpec]:
+        """Offered to the model, in a fixed order (by name) so the tools array is a stable, cacheable prefix."""
+        return [self._specs[n] for n in sorted(self._specs)]
+
+    @property
+    def names(self) -> list[str]:
+        return sorted(self._specs)
+
+    def has(self, name: str) -> bool:
+        return name in self._owner
+
+    def spec(self, name: str) -> ToolSpec | None:
+        return self._specs.get(name)
+
+    def __bool__(self) -> bool:
+        return bool(self._owner)
+
+    async def call(self, call: ToolCall) -> ToolOutcome:
+        provider = self._owner.get(call.name)
+        if provider is None:
+            return ToolOutcome(call.id, call.name, f"Unknown tool '{call.name}'. Use only the tools you were given.", is_error=True)
+        try:
+            return await provider.call(self.ctx, call)
+        except Exception as exc:  # noqa: BLE001 - a tool failure is a result the model reads, never a crashed answer
+            self.logger.warning("tool_call_crashed", tool=call.name, error=type(exc).__name__)
+            return ToolOutcome(call.id, call.name, f"The tool '{call.name}' failed unexpectedly.", is_error=True)
