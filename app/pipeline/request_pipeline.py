@@ -76,6 +76,7 @@ class RequestPipeline:
         query_rewriter: SearchQueryRewriter | None = None,
         group_chains: Any | None = None,
         connector_toolset: Any | None = None,
+        connector_followup: Any | None = None,
     ):
         self.context_collector = context_collector
         self.request_analyzer = request_analyzer
@@ -94,6 +95,8 @@ class RequestPipeline:
         self.tool_dispatcher = tool_dispatcher
         # ConnectorToolset: the user's connected apps as per-request tools. None = connectors off (ENABLE_CONNECTORS).
         self.connector_toolset = connector_toolset
+        # ConnectorFollowUp: a bounded read-only second look after the first connector results. None = no follow-up.
+        self.connector_followup = connector_followup
         # GroupChainBuilder (billing model groups); None = group routing not configured.
         self.group_chains = group_chains
         # Default: rewrite follow-up search queries with the analyzer's Groq client when one exists.
@@ -273,6 +276,9 @@ class RequestPipeline:
                     tools=[c.tool_name for c in selected_calls],
                     succeeded=[r.tool_name for r in forced if r.success],
                 )
+            if self.connector_followup is not None and ctx.connector_state is not None:
+                with usage_purpose("request_analysis"):
+                    result.tool_outputs.extend(await self.connector_followup.run(ctx, result.tool_outputs))
             if ctx.connector_state is not None:
                 ctx.connector_action = ctx.connector_state.action      # the first action waiting for approval, if any
             t = _lap("workflow_ms", t)

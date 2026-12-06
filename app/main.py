@@ -53,6 +53,7 @@ from app.request_analyzer.prompt_template import AnalysisPromptBuilder
 from app.services.streaming_service import StreamingEngine
 from app.tools.connector import ConnectorToolset
 from app.tools.connector_client import ConnectorClient
+from app.tools.connector_loop import ConnectorFollowUp
 from app.tools.dispatcher import ToolDispatcher
 from app.tools.executor import ToolExecutor
 from app.tools.registry import ToolRegistry
@@ -247,6 +248,13 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         nvidia_adapter=nvidia_adapter,
         tool_registry=tool_registry,
         fallback_clients=analysis_fallbacks,
+    )
+    # After the first connector results: a bounded read-only follow-up (refine a search, fetch what it found).
+    connector_followup = (
+        ConnectorFollowUp(
+            [groq_client, *analysis_fallbacks], tool_registry, tool_dispatcher,
+            max_rounds=config.connector_followup_rounds, budget_ms=config.connector_followup_budget_ms)
+        if connector_toolset is not None else None
     )
 
     # 8. Initialize Prompt Engine (Phase 13) & Context Window Manager (Phase 14)
@@ -450,6 +458,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         tool_dispatcher=tool_dispatcher,
         group_chains=group_chains,
         connector_toolset=connector_toolset,
+        connector_followup=connector_followup,
     )
     container.request_pipeline = request_pipeline
     chat_consumer = ChatConsumer(pipeline=request_pipeline)

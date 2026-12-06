@@ -23,3 +23,12 @@ Lint: `ruff check app tests` clean, `mypy app` clean. Full suite: 1008 passed, 3
 - The analyzer now receives the registry schemas (including web_search) only when the user has connector tools; with none, its prompt is unchanged.
 - Planned write tools are filtered by a keyword heuristic on the user message; connector-service remains the authority (plan limits, approval).
 - Not live-tested against the real connector-service or any LLM.
+
+## Follow-up loop (added after live testing)
+
+A one-shot planner often picks a poor first search or none. After the first connector results `ConnectorFollowUp`
+(`app/tools/connector_loop.py`) asks the analysis model, at most `CONNECTOR_FOLLOWUP_ROUNDS` (default 2, 0 = off) times within
+`CONNECTOR_FOLLOWUP_BUDGET_MS` (default 12000), whether the results answer the message; if not it runs up to 2 further READ
+tools (refined query, fetch of an id a result named). Never writes, never repeats a call, never raises: any failure ends the
+loop and the answer is written from what was gathered. It adds model calls only to requests that already ran a connector tool.
+The planner prompt also lists the connected apps and plans a search for name-free "our repo / my docs" questions.

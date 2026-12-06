@@ -39,7 +39,7 @@ def calls(*names_params: tuple[str, dict]) -> list[ToolCall]:
 
 
 class Harness:
-    def __init__(self, fake: FakeConnectorService, plan_tools: list[ToolCall], tokens: list[str], *, enabled: bool = True, smart: bool = False):
+    def __init__(self, fake: FakeConnectorService, plan_tools: list[ToolCall], tokens: list[str], *, enabled: bool = True, smart: bool = False, followup=None):
         self.fake = fake
         self.registry = ToolRegistry()
         self.dispatcher = ToolDispatcher(registry=self.registry)
@@ -76,7 +76,8 @@ class Harness:
             context_collector=collector, request_analyzer=analyzer, workflow_engine=self.workflow, prompt_builder=self.builder,
             context_window_manager=manager_double(trimmed_prompt()), generation_router=router, streaming_engine=engine,
             publisher=self.publisher, tool_registry=self.registry, tool_dispatcher=self.dispatcher,
-            connector_toolset=ConnectorToolset(self.client) if enabled else None)
+            connector_toolset=ConnectorToolset(self.client) if enabled else None,
+            connector_followup=followup(self.registry, self.dispatcher) if followup and enabled else None)
 
     async def _analyze(self, ctx):
         self.seen_in_analysis.append([s["name"] for s in self.registry.get_all_schemas()])

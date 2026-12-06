@@ -177,7 +177,7 @@ async def test_success_and_missing_user_id():
     fake.ok(SEARCH["name"], "hello", truncated=True)
     tool = await _tool(fake, SEARCH["name"])
     res = await tool.execute(ToolParams(tool_name=tool.name, params={"query": "q"}, user_id=USER))
-    assert res.success and res.data == {"connector": {"app_id": "notion", "tool": SEARCH["name"], "content": "hello", "truncated": True}}
+    assert res.success and res.data == {"connector": {"app_id": "notion", "tool": SEARCH["name"], "content": "hello", "truncated": True, "params": {"query": "q"}}}
     bad = await tool.execute(ToolParams(tool_name=tool.name, params={"query": "q"}))
     assert not bad.success and len(fake.call_requests) == 1          # nothing was sent without a user id
 

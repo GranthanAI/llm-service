@@ -95,7 +95,8 @@ class ConnectorTool(BaseTool):
                 self.state.write_claimed = False
             return ToolResult(
                 tool_name=self.name, success=True,
-                data={"connector": {"app_id": outcome.app_id, "tool": outcome.tool, "content": outcome.content, "truncated": outcome.truncated}})
+                data={"connector": {"app_id": outcome.app_id, "tool": outcome.tool, "content": outcome.content, "truncated": outcome.truncated,
+                                    "params": dict(params.params)}})
         if isinstance(outcome, CallConfirmation):
             action = {"action_id": outcome.action_id, "app_id": outcome.app_id, "summary": outcome.summary, "expires_at": outcome.expires_at}
             self.state.actions.append(action)
@@ -103,10 +104,12 @@ class ConnectorTool(BaseTool):
         assert isinstance(outcome, CallError)
         if claimed_here:
             self.state.write_claimed = False
-        return self._fail(outcome.code, outcome.detail, outcome.retry_after)
+        return self._fail(outcome.code, outcome.detail, outcome.retry_after, dict(params.params))
 
-    def _fail(self, code: str, detail: str, retry_after: float | None = None) -> ToolResult:
+    def _fail(self, code: str, detail: str, retry_after: float | None = None, params: dict | None = None) -> ToolResult:
         meta: dict[str, object] = {"code": code}
+        if params is not None:
+            meta["params"] = params
         if retry_after is not None:
             meta["retry_after"] = retry_after
         return ToolResult(tool_name=self.name, success=False, error=error_text(code, detail, self.info.app_id), metadata=meta)
