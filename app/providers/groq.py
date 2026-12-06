@@ -7,12 +7,13 @@ import asyncio
 import random
 import re
 import time
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Sequence
 from typing import Any, NoReturn, cast
 
 import structlog
 from groq import AsyncGroq
 
+from app.agent.tool_call import Done, ModelEvent, TextDelta, ToolChoice, ToolSpec, Usage
 from app.config.logging import get_logger
 from app.exceptions.provider import (
     ProviderError,
@@ -22,6 +23,12 @@ from app.exceptions.provider import (
 from app.prompts.repository import render_prompt
 from app.providers.base import TRUNCATION_NOTICE, BaseProviderAdapter
 from app.providers.models import GenerationResponse
+from app.providers.tool_formats.groq import (
+    ToolCallAccumulator,
+    messages_to_groq,
+    tool_choice_to_groq,
+    tools_to_groq,
+)
 from app.providers.usage_hook import report_usage
 from app.utils import metrics
 from app.utils.metrics import TOKENS_TOTAL
@@ -362,6 +369,107 @@ class GroqAdapter(BaseProviderAdapter):
                             attempt=attempt,
                         )
                         current = _with_nudge(messages)
+                        continue
+                    self._handle_exception(e)
+
+    async def generate_with_tools(
+        self,
+        messages: list[dict[str, Any]],
+        tools: Sequence[ToolSpec],
+        tool_choice: ToolChoice = "auto",
+        params: dict[str, Any] | None = None,
+    ) -> AsyncIterator[ModelEvent]:
+        """One model turn with tools (OpenAI format): text deltas as they arrive, then the tool calls, then Done.
+
+        gpt-oss does not do parallel tool use (`parallel_tools: false` in config/models.yaml, sent as parallel_tool_calls=false),
+        and it aborts a request that offers tools with tool_choice "none" when it still tries to call one: for "none" the tools
+        are therefore left out of the request altogether (the conversation, tool results included, is kept). A Groq
+        `tool_use_failed` 400 (the model wrote a call the API could not parse) is retried once."""
+        params = params or {}
+        model = params.get("model", self.model_name)
+        temperature = params.get("temperature", 0.7)
+        max_tokens = output_budget(int(params.get("max_tokens", 0) or 0), estimate_prompt_tokens(messages), self.tpm_limit)
+        extra: dict[str, Any] = {}
+        if model.startswith("openai/gpt-oss"):
+            extra["reasoning_effort"] = self._effort(params, messages, model)
+        if tool_choice != "none":
+            extra.update(tools=tools_to_groq(tools), tool_choice=tool_choice_to_groq(tool_choice),
+                         parallel_tool_calls=self.parallel_tools)
+        claimed = self.budget is None or params.get("_budget_claimed") == model
+        if not claimed:
+            params["_budget_estimate"] = self._estimate(messages, params)
+            gap = await self.budget.acquire(model, params["_budget_estimate"], "answer")
+            if gap > MAX_RATE_LIMIT_WAIT_S:
+                raise ProviderRateLimitError(f"Groq budget for {model} is short for {gap:.0f}s", provider="groq", retry_after_seconds=gap)
+            if gap > 0:
+                await asyncio.sleep(gap + 0.1)
+        with self.tracer.start_as_current_span("groq.generate_with_tools") as span:
+            span.set_attribute("provider", "groq")
+            span.set_attribute("model", model)
+            emitted = False
+            rate_limited = False
+            retried_call = False
+            current = messages
+            while True:
+                parts: list[str] = []
+                acc = ToolCallAccumulator()
+                try:
+                    stream_resp = await self.client.chat.completions.create(
+                        model=model, messages=cast(Any, messages_to_groq(current)), temperature=temperature,
+                        max_tokens=max_tokens, stream=True, **extra)
+                    truncated = False
+                    usage = None
+                    if self.budget is not None:
+                        await self.budget.record_headers(model, getattr(getattr(stream_resp, "response", None), "headers", None))
+                    async for chunk in stream_resp:
+                        usage = getattr(chunk, "usage", None) or getattr(getattr(chunk, "x_groq", None), "usage", None) or usage
+                        if chunk.choices and chunk.choices[0].delta:
+                            piece = chunk.choices[0].delta.content
+                            if piece:
+                                emitted = True
+                                parts.append(piece)
+                                yield TextDelta(piece)
+                            acc.add(getattr(chunk.choices[0].delta, "tool_calls", None))
+                        if chunk.choices and chunk.choices[0].finish_reason == "length":
+                            truncated = True
+                    in_t, out_t = getattr(usage, "prompt_tokens", None), getattr(usage, "completion_tokens", None)
+                    report_usage(params, provider="groq", model=model, input_tokens=in_t, output_tokens=out_t,
+                                 cached_input_tokens=_groq_cached(usage), messages=current, output_text="".join(parts))
+                    if self.budget is not None and params.get("_budget_estimate"):
+                        reserved = int(params["_budget_estimate"])
+                        used = int(getattr(usage, "total_tokens", 0) or 0) or reserved
+                        await self.budget.settle_window(model, reserved, used)
+                        await self.budget.settle(model, reserved, used)
+                    calls = acc.finish()
+                    for call in calls:
+                        yield call
+                    if truncated and not calls:
+                        self.logger.warning("Groq answer hit the output token limit", max_tokens=max_tokens)
+                        yield TextDelta(TRUNCATION_NOTICE)
+                    yield Done(Usage(in_t, out_t, _groq_cached(usage)), "tool_use" if calls else "length" if truncated else "end")
+                    return
+                except Exception as e:
+                    if self.budget is not None:
+                        await self.budget.record_error(model, e)
+                    if parts:
+                        report_usage(params, provider="groq", model=model, input_tokens=None, output_tokens=None,
+                                     messages=current, output_text="".join(parts))
+                    wait = rate_limit_wait_s(e)
+                    if wait is not None and not emitted and wait <= MAX_RATE_LIMIT_WAIT_S and not rate_limited:
+                        rate_limited = True
+                        self.logger.warning("Groq rate limit reached; waiting briefly before one retry", wait_s=wait)
+                        metrics.PROVIDER_RATE_LIMITED_TOTAL.labels(provider="groq", action="retry").inc()
+                        await asyncio.sleep(wait + 0.25 + random.uniform(0.0, min(0.25, 0.1 * wait)))
+                        continue
+                    if wait is not None:
+                        metrics.PROVIDER_RATE_LIMITED_TOTAL.labels(provider="groq", action="fallback").inc()
+                    if not emitted and not retried_call and (
+                        "tool_use_failed" in str(e) or (tool_choice == "none" and _is_spurious_tool_call(e))
+                    ):
+                        retried_call = True
+                        self.logger.warning("Groq tool call could not be used; retrying once")
+                        if tool_choice == "none":
+                            current = _with_nudge(messages)
                         continue
                     self._handle_exception(e)
 

@@ -4,13 +4,14 @@ Implements LLD v2.0 Section 20.4.
 """
 
 import time
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Sequence
 from typing import Any, NoReturn
 
 import structlog
 from google import genai
 from google.genai import types
 
+from app.agent.tool_call import Done, ModelEvent, TextDelta, ToolChoice, ToolSpec, Usage
 from app.config.logging import get_logger
 from app.exceptions.provider import (
     ProviderError,
@@ -19,6 +20,12 @@ from app.exceptions.provider import (
 )
 from app.providers.base import BaseProviderAdapter
 from app.providers.models import GenerationResponse
+from app.providers.tool_formats.gemini import (
+    messages_to_gemini,
+    parse_parts,
+    tool_config_to_gemini,
+    tools_to_gemini,
+)
 from app.providers.usage_hook import report_usage
 from app.utils.metrics import TOKENS_TOTAL
 from app.utils.rate_limit import retry_after_of
@@ -205,6 +212,60 @@ class GeminiAdapter(BaseProviderAdapter):
                 in_t, out_t, cached = gemini_usage_numbers(meta)
                 report_usage(params, provider="gemini", model=model, input_tokens=in_t, output_tokens=out_t,
                              cached_input_tokens=cached, messages=messages, output_text="".join(parts))
+            except Exception as e:
+                self._handle_exception(e)
+
+    async def generate_with_tools(
+        self,
+        messages: list[dict[str, Any]],
+        tools: Sequence[ToolSpec],
+        tool_choice: ToolChoice = "auto",
+        params: dict[str, Any] | None = None,
+    ) -> AsyncIterator[ModelEvent]:
+        """One model turn with function calling: text deltas as they arrive, then the function calls (each keeps its thought
+        signature in `meta`, which must travel back with the result), then Done with the usage. Gemini caches the prompt prefix
+        implicitly, so the caller keeps system, tools and history stable."""
+        params = params or {}
+        model = params.get("model", self.model_name)
+        temperature = params.get("temperature", 0.7)
+        max_tokens = params.get("max_tokens", 8192)
+        with self.tracer.start_as_current_span("gemini.generate_with_tools") as span:
+            span.set_attribute("provider", "gemini")
+            span.set_attribute("model", model)
+            parts: list[str] = []
+            try:
+                system, contents = messages_to_gemini(messages, dummy_signature="gemini-3" in model)
+                config = types.GenerateContentConfig(
+                    system_instruction=system, temperature=temperature, max_output_tokens=max_tokens,
+                    thinking_config=self._thinking_config(params), tools=tools_to_gemini(tools) or None,  # type: ignore[arg-type]
+                    tool_config=tool_config_to_gemini(tool_choice) if tools else None,
+                    automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True),
+                )
+                stream_resp = await self.client.aio.models.generate_content_stream(
+                    model=model, contents=contents, config=config)  # type: ignore[arg-type]
+                meta = None
+                calls = []
+                try:
+                    async for chunk in stream_resp:
+                        meta = getattr(chunk, "usage_metadata", None) or meta
+                        candidates = getattr(chunk, "candidates", None) or []
+                        content = getattr(candidates[0], "content", None) if candidates else None
+                        text, found = parse_parts(getattr(content, "parts", None))
+                        if text:
+                            parts.append(text)
+                            yield TextDelta(text)
+                        calls.extend(found)
+                except Exception:
+                    if parts:
+                        report_usage(params, provider="gemini", model=model, input_tokens=None, output_tokens=None,
+                                     messages=messages, output_text="".join(parts))
+                    raise
+                in_t, out_t, cached = gemini_usage_numbers(meta)
+                report_usage(params, provider="gemini", model=model, input_tokens=in_t, output_tokens=out_t,
+                             cached_input_tokens=cached, messages=messages, output_text="".join(parts))
+                for call in calls:
+                    yield call
+                yield Done(Usage(in_t, out_t, cached), "tool_use" if calls else "end")
             except Exception as e:
                 self._handle_exception(e)
 

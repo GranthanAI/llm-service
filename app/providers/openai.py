@@ -9,17 +9,24 @@ the answer is cut off by the output limit, no retry once text has been shown. St
 import asyncio
 import random
 import time
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Sequence
 from typing import Any, NoReturn
 
 import structlog
 from openai import AsyncOpenAI
 
+from app.agent.tool_call import Done, ModelEvent, TextDelta, ToolChoice, ToolSpec, Usage
 from app.config.logging import get_logger
 from app.exceptions.provider import ProviderError, ProviderRateLimitError, ProviderTimeoutError
 from app.providers.base import TRUNCATION_NOTICE, BaseProviderAdapter
 from app.providers.groq import MAX_RATE_LIMIT_WAIT_S, is_context_limit_error, rate_limit_wait_s
 from app.providers.models import GenerationResponse
+from app.providers.tool_formats.openai import (
+    ToolCallAccumulator,
+    messages_to_openai,
+    tool_choice_to_openai,
+    tools_to_openai,
+)
 from app.providers.usage_hook import report_usage
 from app.utils import metrics
 from app.utils.metrics import TOKENS_TOTAL
@@ -140,6 +147,79 @@ class OpenAIAdapter(BaseProviderAdapter):
                     return
                 except Exception as e:
                     if parts:   # died midway: tokens were consumed; the provider's figures are unknown
+                        report_usage(params, provider="openai", model=model, input_tokens=None, output_tokens=None,
+                                     messages=messages, output_text="".join(parts))
+                    wait = rate_limit_wait_s(e)
+                    if wait is not None and not emitted and wait <= MAX_RATE_LIMIT_WAIT_S and not rate_limited:
+                        rate_limited = True
+                        self.logger.warning("OpenAI rate limit reached; waiting briefly before one retry", wait_s=wait)
+                        metrics.PROVIDER_RATE_LIMITED_TOTAL.labels(provider="openai", action="retry").inc()
+                        await asyncio.sleep(wait + 0.25 + random.uniform(0.0, min(0.25, 0.1 * wait)))
+                        continue
+                    if wait is not None:
+                        metrics.PROVIDER_RATE_LIMITED_TOTAL.labels(provider="openai", action="fallback").inc()
+                    self._handle_exception(e)
+
+    async def generate_with_tools(
+        self,
+        messages: list[dict[str, Any]],
+        tools: Sequence[ToolSpec],
+        tool_choice: ToolChoice = "auto",
+        params: dict[str, Any] | None = None,
+    ) -> AsyncIterator[ModelEvent]:
+        """One model turn with tools (chat completions): text deltas as they arrive, then the tool calls, then Done with the
+        usage. Prompt caching is automatic on OpenAI: the prefix (system, tools, history) is kept stable by the caller."""
+        params = params or {}
+        kwargs = self._kwargs(messages, params)
+        kwargs["messages"] = messages_to_openai(messages)
+        kwargs["tools"] = tools_to_openai(tools)
+        kwargs["tool_choice"] = tool_choice_to_openai(tool_choice)
+        kwargs["parallel_tool_calls"] = self.parallel_tools
+        model = kwargs["model"]
+        with self.tracer.start_as_current_span("openai.generate_with_tools") as span:
+            span.set_attribute("provider", "openai")
+            span.set_attribute("model", model)
+            emitted = False
+            rate_limited = False
+            while True:
+                prompt = completion = None
+                cached = 0
+                truncated = False
+                parts: list[str] = []
+                acc = ToolCallAccumulator()
+                try:
+                    stream_resp = await self.client.chat.completions.create(
+                        stream=True, stream_options={"include_usage": True}, **kwargs
+                    )
+                    async for chunk in stream_resp:
+                        if getattr(chunk, "usage", None) is not None:
+                            prompt, completion, cached = openai_usage_numbers(chunk.usage)
+                        if chunk.choices:
+                            choice = chunk.choices[0]
+                            delta = choice.delta
+                            piece = delta.content if delta else None
+                            if piece:
+                                emitted = True
+                                parts.append(piece)
+                                yield TextDelta(piece)
+                            if delta is not None:
+                                acc.add(getattr(delta, "tool_calls", None))
+                            if choice.finish_reason == "length":
+                                truncated = True
+                    report_usage(params, provider="openai", model=model, input_tokens=prompt,
+                                 output_tokens=completion, cached_input_tokens=cached, messages=messages,
+                                 output_text="".join(parts))
+                    self._count(prompt or 0, completion or 0)
+                    calls = acc.finish()
+                    for call in calls:
+                        yield call
+                    if truncated and not calls:
+                        self.logger.warning("OpenAI answer hit the output token limit", max_tokens=kwargs["max_completion_tokens"])
+                        yield TextDelta(TRUNCATION_NOTICE)
+                    yield Done(Usage(prompt, completion, cached), "tool_use" if calls else "length" if truncated else "end")
+                    return
+                except Exception as e:
+                    if parts:
                         report_usage(params, provider="openai", model=model, input_tokens=None, output_tokens=None,
                                      messages=messages, output_text="".join(parts))
                     wait = rate_limit_wait_s(e)

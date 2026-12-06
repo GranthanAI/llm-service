@@ -20,6 +20,9 @@ class BaseProviderAdapter(ABC):
         self.model_name = model_name
         # How this model thinks longer (set from the registry by the group chain builder; kind "none" = it cannot).
         self.think_spec: Any = None
+        # May the model ask for several tool calls in one turn (config/models.yaml `parallel_tools`; only meaningful for an
+        # adapter that implements generate_with_tools).
+        self.parallel_tools: bool = False
 
     def wants_think(self, params: dict[str, Any]) -> bool:
         """True when this call asked to think longer AND this model has a reasoning control. Marks the call so the chain can

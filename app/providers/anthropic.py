@@ -9,17 +9,24 @@ notice when the answer is cut off by the output limit, no retry once text has be
 import asyncio
 import random
 import time
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Sequence
 from typing import Any, NoReturn
 
 import structlog
 from anthropic import AsyncAnthropic
 
+from app.agent.tool_call import Done, ModelEvent, TextDelta, ToolChoice, ToolSpec, Usage
 from app.config.logging import get_logger
 from app.exceptions.provider import ProviderError, ProviderRateLimitError, ProviderTimeoutError
 from app.providers.base import TRUNCATION_NOTICE, BaseProviderAdapter
 from app.providers.groq import MAX_RATE_LIMIT_WAIT_S, rate_limit_wait_s
 from app.providers.models import GenerationResponse
+from app.providers.tool_formats.anthropic import (
+    ToolUseAssembler,
+    messages_to_anthropic,
+    tool_choice_to_anthropic,
+    tools_to_anthropic,
+)
 from app.providers.usage_hook import report_usage
 from app.utils import metrics
 from app.utils.metrics import TOKENS_TOTAL
@@ -174,6 +181,97 @@ class AnthropicAdapter(BaseProviderAdapter):
                     return
                 except Exception as e:
                     # An attempt that reached the provider may have used tokens even when it failed midway.
+                    if input_tokens is not None or output_tokens is not None or parts:
+                        report_usage(params, provider="anthropic", model=model, input_tokens=input_tokens,
+                                     output_tokens=output_tokens, cached_input_tokens=cached, messages=messages,
+                                     output_text="".join(parts))
+                    wait = rate_limit_wait_s(e)
+                    if wait is not None and not emitted and wait <= MAX_RATE_LIMIT_WAIT_S and not rate_limited:
+                        rate_limited = True
+                        self.logger.warning("Anthropic rate limit reached; waiting briefly before one retry", wait_s=wait)
+                        metrics.PROVIDER_RATE_LIMITED_TOTAL.labels(provider="anthropic", action="retry").inc()
+                        await asyncio.sleep(wait + 0.25 + random.uniform(0.0, min(0.25, 0.1 * wait)))
+                        continue
+                    if wait is not None:
+                        metrics.PROVIDER_RATE_LIMITED_TOTAL.labels(provider="anthropic", action="fallback").inc()
+                    self._handle_exception(e)
+
+    def _tool_kwargs(
+        self, messages: list[dict[str, Any]], tools: Sequence[ToolSpec], tool_choice: ToolChoice, params: dict[str, Any]
+    ) -> dict[str, Any]:
+        """Messages API arguments for a tool-using call. The system block and the tools array carry cache breakpoints (a loop
+        resends both on every step), and once tool results are in the conversation so does its tail. Extended thinking is not
+        used here: a thinking turn that ends in tool_use must send its thinking blocks back unchanged, which the neutral
+        conversation does not keep."""
+        in_loop = any(m.get("role") == "tool" for m in messages)
+        system, converted = messages_to_anthropic(messages, cache_system=True, cache_tail=in_loop)
+        kwargs: dict[str, Any] = {
+            "model": params.get("model", self.model_name),
+            "messages": converted,
+            "max_tokens": int(params.get("max_tokens") or self.default_max_tokens),
+            "tools": tools_to_anthropic(tools, cache=True),
+            "tool_choice": tool_choice_to_anthropic(tool_choice, parallel=self.parallel_tools),
+        }
+        if system:
+            kwargs["system"] = system
+        return kwargs
+
+    async def generate_with_tools(
+        self,
+        messages: list[dict[str, Any]],
+        tools: Sequence[ToolSpec],
+        tool_choice: ToolChoice = "auto",
+        params: dict[str, Any] | None = None,
+    ) -> AsyncIterator[ModelEvent]:
+        """One model turn with tools: text deltas as they arrive, then the tool calls the model asked for (stop_reason
+        "tool_use"), then Done with the usage. Same contract as stream() for rate limits and errors."""
+        params = params or {}
+        kwargs = self._tool_kwargs(messages, tools, tool_choice, params)
+        model = kwargs["model"]
+        with self.tracer.start_as_current_span("anthropic.generate_with_tools") as span:
+            span.set_attribute("provider", "anthropic")
+            span.set_attribute("model", model)
+            emitted = False
+            rate_limited = False
+            while True:
+                input_tokens: int | None = None
+                output_tokens: int | None = None
+                cached = 0
+                truncated = False
+                parts: list[str] = []
+                assembler = ToolUseAssembler()
+                try:
+                    stream_resp = await self.client.messages.create(stream=True, **kwargs)
+                    async for event in stream_resp:
+                        etype = getattr(event, "type", "")
+                        assembler.feed(event)
+                        if etype == "message_start":
+                            input_tokens, output_tokens, cached = _usage_numbers(event.message.usage)
+                        elif etype == "content_block_delta":
+                            text = getattr(event.delta, "text", None)
+                            if text and getattr(event.delta, "type", "") == "text_delta":
+                                emitted = True
+                                parts.append(text)
+                                yield TextDelta(text)
+                        elif etype == "message_delta":
+                            _, out, _ = _usage_numbers(event.usage)
+                            if out is not None:
+                                output_tokens = out
+                            if getattr(event.delta, "stop_reason", None) == "max_tokens":
+                                truncated = True
+                    report_usage(params, provider="anthropic", model=model, input_tokens=input_tokens,
+                                 output_tokens=output_tokens, cached_input_tokens=cached, messages=messages,
+                                 output_text="".join(parts))
+                    self._count(input_tokens or 0, output_tokens or 0)
+                    calls = assembler.finish()
+                    for call in calls:
+                        yield call
+                    if truncated and not calls:
+                        self.logger.warning("Anthropic answer hit the output token limit", max_tokens=kwargs["max_tokens"])
+                        yield TextDelta(TRUNCATION_NOTICE)
+                    yield Done(Usage(input_tokens, output_tokens, cached), "tool_use" if calls else "length" if truncated else "end")
+                    return
+                except Exception as e:
                     if input_tokens is not None or output_tokens is not None or parts:
                         report_usage(params, provider="anthropic", model=model, input_tokens=input_tokens,
                                      output_tokens=output_tokens, cached_input_tokens=cached, messages=messages,
