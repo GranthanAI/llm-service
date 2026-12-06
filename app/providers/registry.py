@@ -33,6 +33,16 @@ DEFAULT_GROUP_ORDER: dict[str, list[str]] = {
 }
 
 
+# Models that serve a request with tools, in order (Auto). A group missing here (fast) has no tool model: see ModelRegistry.tool_route.
+DEFAULT_TOOL_ORDER: dict[str, list[str]] = {
+    "fast": [],
+    "smart": ["claude-haiku-5-5", "gpt-6-luna", "gemini-3.8-flash", "openai/gpt-oss-120b"],
+    "best": ["claude-sonnet-5-5", "gpt-6.1-sol"],
+    "ultra": ["claude-opus-5-5"],
+}
+TOOL_MODES = ("native", "none")
+
+
 class RegistryError(ValueError):
     """The model registry file is invalid (a startup error)."""
 
@@ -67,6 +77,24 @@ class ModelSpec:
     max_output_tokens: int
     enabled: bool = True
     think: ThinkSpec = ThinkSpec()
+    # tools: native = the model takes tools natively (its adapter implements generate_with_tools); none = it never gets tools.
+    tools: str = "none"
+    # parallel_tools: it may ask for several tool calls in one turn (gpt-oss on Groq may not).
+    parallel_tools: bool = False
+
+
+@dataclass(frozen=True)
+class ToolRoute:
+    """Which models may serve a request that has tools, and why none can."""
+
+    specs: list[ModelSpec]
+    group: str | None
+    promoted: bool = False      # the granted group has no tool model; the request was served from "smart" (the plan allows it)
+    reason: str = ""            # when specs is empty: group_has_no_tool_models | selected_model_has_no_tools | no_usable_tool_model
+
+    @property
+    def offered(self) -> bool:
+        return bool(self.specs)
 
 
 def think_output_tokens(spec: ModelSpec) -> int:
@@ -99,12 +127,17 @@ def _think_spec(model_id: str, raw: object) -> ThinkSpec:
 
 
 class ModelRegistry:
-    def __init__(self, models: dict[str, ModelSpec], group_order: dict[str, list[str]] | None = None):
+    def __init__(self, models: dict[str, ModelSpec], group_order: dict[str, list[str]] | None = None,
+                 tool_order: dict[str, list[str]] | None = None):
         self.models = models
         if group_order is None:  # the defaults, restricted to the models this registry actually has
             group_order = {g: [i for i in ids if i in models and models[i].group == g]
                            for g, ids in DEFAULT_GROUP_ORDER.items()}
         self.group_order = {g: list(ids) for g, ids in group_order.items()}
+        if tool_order is None:  # the defaults, restricted to the models this registry actually has
+            tool_order = {g: [i for i in ids if i in models and models[i].group == g and models[i].tools == "native"]
+                          for g, ids in DEFAULT_TOOL_ORDER.items()}
+        self.tool_order = {g: list(ids) for g, ids in tool_order.items()}
         self._warned: set[str] = set()
         self._validate()
 
@@ -134,12 +167,14 @@ class ModelRegistry:
                     group=str(body["group"]), context_window=int(body["context_window"]),
                     max_output_tokens=int(body["max_output_tokens"]), enabled=bool(body.get("enabled", True)),
                     think=_think_spec(str(model_id), body.get("think")),
+                    tools=str(body.get("tools", "none")), parallel_tools=bool(body.get("parallel_tools", False)),
                 )
             except KeyError as exc:
                 raise RegistryError(f"model {model_id!r}: missing field {exc.args[0]!r}") from exc
             models[spec.id] = spec
         order = raw.get("group_order")
-        return cls(models, order if isinstance(order, dict) else None)
+        tool_order = raw.get("tool_order")
+        return cls(models, order if isinstance(order, dict) else None, tool_order if isinstance(tool_order, dict) else None)
 
     def _validate(self) -> None:
         seen_provider_models: set[tuple[str, str]] = set()
@@ -150,6 +185,8 @@ class ModelRegistry:
                 raise RegistryError(f"model {spec.id!r}: unknown group {spec.group!r} (one of {list(GROUPS)})")
             if spec.context_window < 1000 or spec.max_output_tokens < 1:
                 raise RegistryError(f"model {spec.id!r}: context_window / max_output_tokens out of range")
+            if spec.tools not in TOOL_MODES:
+                raise RegistryError(f"model {spec.id!r}: tools must be one of {list(TOOL_MODES)}, got {spec.tools!r}")
             key = (spec.provider, spec.provider_model)
             if key in seen_provider_models:
                 raise RegistryError(f"duplicate provider model {spec.provider}:{spec.provider_model}")
@@ -166,6 +203,18 @@ class ModelRegistry:
                     raise RegistryError(f"group_order[{group}] names {model_id!r}, which is not in `models`")
                 if listed.group != group:
                     raise RegistryError(f"group_order[{group}] lists {model_id!r}, whose group is {listed.group!r}")
+
+        for group, ids in self.tool_order.items():
+            if group not in GROUPS:
+                raise RegistryError(f"tool_order names an unknown group {group!r}")
+            for model_id in ids:
+                listed = self.models.get(model_id)
+                if listed is None:
+                    raise RegistryError(f"tool_order[{group}] names {model_id!r}, which is not in `models`")
+                if listed.group != group:
+                    raise RegistryError(f"tool_order[{group}] lists {model_id!r}, whose group is {listed.group!r}")
+                if listed.tools != "native":
+                    raise RegistryError(f"tool_order[{group}] lists {model_id!r}, which has tools: {listed.tools}")
 
     # --- routing ---------------------------------------------------------------------------------------------
     def group_members(self, group: str) -> list[ModelSpec]:
@@ -214,6 +263,36 @@ class ModelRegistry:
             else:
                 members = [first] + [m for m in members if m.id != first.id]
         return [m for m in members if self._usable(m, has_credentials)]
+
+    def tool_route(self, grant: BillingGrant | None, has_credentials: Callable[[str], bool]) -> ToolRoute:
+        """The models that serve a request WITH tools, in order (the group's tool_order), never outside the granted group.
+
+        No grant (billing off, dev): the smart group's tool order. A group with no tool model (fast): promoted to smart only
+        when the grant says the plan allows smart (`allowed_groups`); otherwise no tools are offered. allowed_models filters the
+        order; a granted_model that takes tools goes first, one that does not means no tools (the user's pick wins). Disabled
+        models and providers without credentials are skipped."""
+        legacy = grant is None or not grant.granted_group
+        group = "smart" if grant is None or legacy else str(grant.granted_group).strip().lower()
+        order = self.tool_order.get(group, [])
+        promoted = False
+        if not order and not legacy:
+            assert grant is not None
+            if "smart" in (grant.allowed_groups or []) and self.tool_order.get("smart"):
+                group, promoted, order = "smart", True, self.tool_order["smart"]
+            else:
+                return ToolRoute([], group, False, "group_has_no_tool_models")
+        specs = [self.models[i] for i in order if i in self.models]
+        if grant is not None and not legacy and not promoted:
+            if grant.allowed_models is not None:
+                allowed = set(grant.allowed_models)
+                specs = [m for m in specs if m.id in allowed]
+            first = self.models.get(grant.granted_model) if grant.granted_model else None
+            if first is not None and first.group == group and (grant.allowed_models is None or first.id in set(grant.allowed_models)):
+                if first.tools != "native":
+                    return ToolRoute([], group, False, "selected_model_has_no_tools")
+                specs = [first] + [m for m in specs if m.id != first.id]
+        usable = [m for m in specs if self._usable(m, has_credentials)]
+        return ToolRoute(usable, group, promoted, "" if usable else "no_usable_tool_model")
 
     def cap_outputs(self, caps: dict[str, int]) -> None:
         """Lower each model's output limit to the service's own per-provider limit (GROQ_MAX_TOKENS, GEMINI_MAX_TOKENS, ...).

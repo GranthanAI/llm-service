@@ -15,7 +15,8 @@ from app.exceptions.provider import AllProvidersFailedError
 from app.models.billing import BillingGrant
 from app.providers.base import BaseProviderAdapter
 from app.providers.chain import ChainEntry, ProviderChain
-from app.providers.registry import ModelRegistry, ModelSpec
+from app.providers.registry import ModelRegistry, ModelSpec, ToolRoute
+from app.providers.tool_chain import ToolChain
 
 logger = get_logger("group_chain")
 
@@ -56,6 +57,7 @@ class GroupChainBuilder:
             built = self._adapter_factory(spec)
             if built is not None:
                 built.think_spec = spec.think
+                built.parallel_tools = spec.parallel_tools
             self._adapters[spec.id] = built
         adapter = self._adapters[spec.id]
         if adapter is None and spec.id not in self._missing_logged:
@@ -100,6 +102,24 @@ class GroupChainBuilder:
             idle_timeout_s=self.config.generation_idle_timeout_ms / 1000.0 or None,
             fitter=build_group_fitter(self.config, self.manager, logger),
         )
+
+    def build_tools(self, grant: BillingGrant | None) -> tuple[ToolChain | None, ToolRoute]:
+        """The chain for a request WITH tools: the group's tool_order (see ModelRegistry.tool_route). None when no model may
+        serve it with tools (the caller then answers without tools). A model whose adapter cannot take tools is never in it."""
+        route = self.registry.tool_route(grant, self._has_credentials)
+        entries: list[ChainEntry] = []
+        for spec in route.specs:
+            adapter = self._adapter(spec)
+            if adapter is None or not hasattr(adapter, "generate_with_tools"):
+                continue
+            name = f"{ENTRY_PREFIX[spec.provider]}:{spec.provider_model}"
+            entries.append(ChainEntry(
+                name=name, adapter=adapter, breaker=self._breaker_factory(name) if self._breaker_factory else None,
+                first_token_timeout_s=self._first_token_timeout(spec), spec=spec,
+                input_cap=grant.max_context_tokens if grant is not None else None))
+        if not entries:
+            return None, ToolRoute([], route.group, route.promoted, route.reason or "no_usable_tool_model")
+        return ToolChain(entries, idle_timeout_s=self.config.generation_idle_timeout_ms / 1000.0 or None), route
 
     def _first_token_timeout(self, spec: ModelSpec) -> float | None:
         c = self.config

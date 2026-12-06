@@ -26,13 +26,14 @@ from app.utils.tracing import get_tracer
 logger = get_logger("generation_router")
 
 
-async def with_deadlines(
-    source: AsyncIterator[str],
+async def with_deadlines[T](
+    source: AsyncIterator[T],
     first_timeout_s: float | None,
     idle_timeout_s: float | None,
     label: str,
-) -> AsyncIterator[str]:
-    """Yield tokens from `source`, enforcing a first-token and an inter-token deadline."""
+) -> AsyncIterator[T]:
+    """Yield items (answer tokens, or the events of a tool-using turn) from `source`, enforcing a first-item and an
+    inter-item deadline."""
     it = source.__aiter__()
     first = True
     try:

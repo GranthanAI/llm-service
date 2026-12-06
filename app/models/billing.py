@@ -24,3 +24,6 @@ class BillingGrant(BaseModel):
     # The catalog ids the user's plan allows INSIDE granted_group. When present the chain never leaves this list;
     # absent (older conversation-service, billing off, credits) = the whole group, as before.
     allowed_models: list[str] | None = None
+    # The model groups the user's plan allows (e.g. ["fast", "smart"]). Not sent by any producer yet; absent = unknown. A
+    # request with tools in a group that has no tool model (fast) is promoted to "smart" only when "smart" is listed here.
+    allowed_groups: list[str] | None = None
