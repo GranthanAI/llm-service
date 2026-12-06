@@ -132,7 +132,7 @@ class LLMServiceConfig(BaseSettings):
     enable_connectors: bool = False
     connector_service_url: str = "http://127.0.0.1:8011"
     connector_service_token: SecretStr = Field(default=SecretStr(""))     # the "llm:" token of connector-service's INTERNAL_SERVICE_TOKENS
-    connector_list_timeout_ms: int = Field(default=1500, ge=100)
+    connector_list_timeout_ms: int = Field(default=5000, ge=100)
     connector_call_timeout_ms: int = Field(default=15000, ge=1000)
     connector_result_budget_chars: int = Field(default=24000, ge=1000)    # all connector text in one answer's prompt
     connector_followup_rounds: int = Field(default=2, ge=0, le=4)         # extra read rounds after the first connector results (0 = off)

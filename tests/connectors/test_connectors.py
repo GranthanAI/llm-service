@@ -50,7 +50,7 @@ def test_connectors_are_off_by_default_and_guarded_in_production(monkeypatch):
         LLMServiceConfig(_env_file=None, environment="production", enable_connectors=True, connector_service_token="x")
     ok = LLMServiceConfig(_env_file=None, environment="production", enable_connectors=True, connector_service_token="x",
                           connector_service_url="http://connector-service:8011")
-    assert ok.connector_call_timeout_ms == 15000 and ok.connector_list_timeout_ms == 1500 and ok.connector_result_budget_chars == 24000
+    assert ok.connector_call_timeout_ms == 15000 and ok.connector_list_timeout_ms == 5000 and ok.connector_result_budget_chars == 24000
 
 
 # ----------------------------------------------------------------------------- client
@@ -76,14 +76,14 @@ async def test_an_empty_list_is_cached_only_briefly(monkeypatch):
     assert await client.list_tools(USER) == []
     assert await client.list_tools(USER) == []
     assert len(fake.list_calls) == 1
-    now[0] += 61
+    now[0] += 16
     fake.tools_by_user[USER] = [SEARCH]
     assert len(await client.list_tools(USER)) == 1
     assert len(fake.list_calls) == 2
-    now[0] += 200
+    now[0] += 40
     await client.list_tools(USER)
-    assert len(fake.list_calls) == 2          # a non-empty list is kept for 300 s
-    now[0] += 101
+    assert len(fake.list_calls) == 2          # a non-empty list is kept for 60 s
+    now[0] += 21
     await client.list_tools(USER)
     assert len(fake.list_calls) == 3
 

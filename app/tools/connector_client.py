@@ -20,8 +20,8 @@ import structlog
 
 from app.config.logging import get_logger
 
-EMPTY_TTL_S = 60.0
-NON_EMPTY_TTL_S = 300.0
+EMPTY_TTL_S = 15.0
+NON_EMPTY_TTL_S = 60.0
 MAX_CACHED_USERS = 10_000
 
 
