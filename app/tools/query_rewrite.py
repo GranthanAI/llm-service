@@ -14,6 +14,7 @@ import structlog
 
 from app.config.logging import get_logger
 from app.context.schemas import Message
+from app.prompts.repository import render_prompt
 
 # Words/phrases that signal the message leans on earlier turns.
 _FOLLOWUP = re.compile(
@@ -24,14 +25,6 @@ _FOLLOWUP = re.compile(
 _MAX_HISTORY_TURNS = 6
 _MAX_TURN_CHARS = 400
 _MAX_QUERY_CHARS = 200
-
-_SYSTEM = (
-    "You write web search queries. Given a conversation and the user's last message, rewrite the last message "
-    "as ONE standalone search query that makes sense without the conversation. Keep it under 15 words, keep "
-    "names and technical terms, add the topic being discussed when the message refers back to it. "
-    'Reply with JSON only: {"query": "<search query>"}.'
-)
-
 
 def needs_context(message: str) -> bool:
     """True when the message is too short or too referential to search for as-is."""
@@ -55,6 +48,13 @@ def fallback_query(message: str, history: list[Message]) -> str:
         if m.role.value == "user" and m.content.strip() and m.content.strip() != message.strip():
             return _clean(f"{_topic(m.content)} {message.strip()}")
     return _clean(message)
+
+
+def _prompt(convo: str, message: str) -> list[dict[str, str]]:
+    return [
+        {"role": "system", "content": render_prompt("retrieval.web_query_rewrite_system")},
+        {"role": "user", "content": render_prompt("retrieval.rewrite_user", conversation=convo, message=message)},
+    ]
 
 
 class SearchQueryRewriter:
@@ -82,10 +82,7 @@ class SearchQueryRewriter:
         clients = [c for c in [self.groq_client, *self.fallback_clients] if c is not None]
         if clients:
             convo = "\n".join(f"{m.role.value}: {m.content.strip()[:_MAX_TURN_CHARS]}" for m in turns[-_MAX_HISTORY_TURNS:])
-            prompt = [
-                {"role": "system", "content": _SYSTEM},
-                {"role": "user", "content": f"Conversation:\n{convo}\n\nLast user message: {message}"},
-            ]
+            prompt = _prompt(convo, message)
             for client in clients:
                 try:
                     raw = await asyncio.wait_for(client.complete(messages=prompt), timeout=self.timeout_s)
@@ -98,10 +95,7 @@ class SearchQueryRewriter:
 
         if self.fallback_adapters and turns:
             convo = "\n".join(f"{m.role.value}: {m.content.strip()[:_MAX_TURN_CHARS]}" for m in turns[-_MAX_HISTORY_TURNS:])
-            prompt = [
-                {"role": "system", "content": _SYSTEM},
-                {"role": "user", "content": f"Conversation:\n{convo}\n\nLast user message: {message}"},
-            ]
+            prompt = _prompt(convo, message)
             for adapter in self.fallback_adapters:
                 try:
                     resp = await asyncio.wait_for(adapter.execute(prompt), timeout=self.timeout_s * 2)

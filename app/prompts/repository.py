@@ -292,10 +292,30 @@ class FilePromptRepository:
 # Every id the code renders. A missing file for one of these stops the service at startup. tests/unit/test_prompt_repository.py
 # checks that every literal id used in app/ is listed here and that prompts/README.md documents it.
 REQUIRED_PROMPT_IDS: tuple[str, ...] = (
+    "analyzer.connected_apps_header", "analyzer.connector_rules", "analyzer.no_graph", "analyzer.no_memory",
+    "analyzer.no_retrieval", "analyzer.system",
+    "connectors.action_pending", "connectors.followup_system", "connectors.followup_user", "connectors.result_header",
     "followups.followups",
-    "modes.ask_files", "modes.code", "modes.deep_research", "modes.default", "modes.smart", "modes.tutor", "modes.web_search",
+    "language.hinglish_rules", "language.reminder_hinglish", "language.reminder_named", "language.rule_auto",
+    "language.rule_hinglish", "language.rule_named",
+    "modes.ask_files", "modes.code", "modes.deep_research", "modes.default", "modes.smart", "modes.tutor",
+    "modes.web_search",
+    "retrieval.query_rewrite_system", "retrieval.rewrite_user", "retrieval.section_header",
+    "retrieval.weak_coverage_none", "retrieval.weak_coverage_weak", "retrieval.web_query_rewrite_system",
+    "sections.anchors_header", "sections.compaction_note_header", "sections.custom_mode_intro",
+    "sections.history_header", "sections.inherited_header", "sections.long_term_memory_header",
+    "sections.preference_citations_hide", "sections.preference_length_balanced", "sections.preference_length_concise",
+    "sections.preference_length_detailed", "sections.preference_personal_instructions",
+    "sections.preference_tone_friendly", "sections.preference_tone_professional", "sections.preference_tone_simple",
+    "sections.preferences_header", "sections.retrieved_history_header", "sections.summary_header",
+    "sections.tool_failed", "sections.tool_no_results", "sections.tool_results_found", "sections.tool_results_header",
+    "sections.tool_sources_missing",
     "smart.generation", "smart.planner",
-    "system.base_system", "system.safety_guardrail",
+    "system.base_system", "system.fallback_base_system", "system.fallback_safety_guardrail",
+    "system.groq_no_tools_nudge", "system.safety_guardrail",
+    "visual.guidance_manim", "visual.guidance_mermaid", "visual.guidance_requested",
+    "visual.guidance_visuals_optional", "visual.repair_manim_rules", "visual.repair_mermaid_rules",
+    "visual.repair_request",
 )
 
 _repository: FilePromptRepository | None = None

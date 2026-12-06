@@ -11,13 +11,16 @@ from pydantic import ValidationError
 from app.config.settings import LLMServiceConfig
 from app.context.schemas import ContextBundle, MemoryContext, Message, Role
 from app.context_window.budget_policy import ContextBudgetError, resolve_context_budget
-from app.context_window.compaction import NOTE_HEADER, compact_history
+from app.context_window.compaction import compact_history
 from app.context_window.fit import build_chain_fitter, fit_prompt
 from app.context_window.manager import ContextWindowManager
 from app.context_window.models import ModelLimits
 from app.context_window.token_counter import TokenCounter
 from app.exceptions.analysis import ContextOverflowError
+from app.prompts.repository import render_prompt
 from app.prompts.schemas import ComposedPrompt, PromptSection
+
+NOTE_HEADER = render_prompt("sections.compaction_note_header")
 
 COUNTER = TokenCounter()
 

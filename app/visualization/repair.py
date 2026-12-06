@@ -11,6 +11,7 @@ import re
 from dataclasses import dataclass
 
 from app.context_window.models import TrimmedPrompt
+from app.prompts.repository import render_prompt
 from app.visualization.manim_templates import SpecError, template_catalog, validate_spec
 from app.visualization.mermaid import validate_mermaid
 
@@ -19,20 +20,9 @@ MAX_ERROR = 300
 MAX_REPLY_CHARS = 8000
 _FENCE = re.compile(r"```[a-zA-Z]*\s*\n?(.*?)```", re.S)
 
-_MERMAID_RULES = (
-    "You fix ONE Mermaid diagram. Reply with ONLY the corrected diagram source, no prose, no code fence. Rules: first line is the "
-    "diagram type (flowchart TD, sequenceDiagram, classDiagram, stateDiagram-v2, erDiagram, gantt, pie...). Wrap any label that "
-    "has spaces or punctuation in double quotes. No HTML, no links, no click/callback lines, no %% directives, no init blocks."
-)
-
-
 def _manim_rules() -> str:
     names = "; ".join(f"{t['name']} e.g. {json.dumps(t['example'], separators=(',', ':'))}" for t in template_catalog())
-    return (
-        "You fix ONE animation specification. Reply with ONLY a corrected JSON object, no prose, no code fence: "
-        '{"template": <name>, "title": <short>, "params": {...}}. Python code is never allowed. '
-        f"Allowed templates with valid example params: {names}. Pick the closest template and keep parameters small (at most 10 short plain-text items)."
-    )
+    return render_prompt("visual.repair_manim_rules", names=names)
 
 
 @dataclass(frozen=True)
@@ -44,11 +34,10 @@ class RepairOutcome:
 
 
 def build_repair_prompt(kind: str, failed: str, error: str, attempt: int) -> TrimmedPrompt:
-    rules = _MERMAID_RULES if kind == "mermaid" else _manim_rules()
-    user = (
-        f"Attempt {attempt}. The previous {kind} {'source' if kind == 'mermaid' else 'specification'} failed.\n"
-        f"Error: {error[:MAX_ERROR]}\n\nPrevious:\n{failed[:MAX_FAILED_INPUT]}\n\nReturn the corrected one now."
-    )
+    rules = render_prompt("visual.repair_mermaid_rules") if kind == "mermaid" else _manim_rules()
+    user = render_prompt(
+        "visual.repair_request", attempt=attempt, kind=kind, noun="source" if kind == "mermaid" else "specification",
+        error=error[:MAX_ERROR], failed=failed[:MAX_FAILED_INPUT])
     messages = [{"role": "system", "content": rules}, {"role": "user", "content": user}]
     return TrimmedPrompt(messages=messages, mode="visualization_repair")
 

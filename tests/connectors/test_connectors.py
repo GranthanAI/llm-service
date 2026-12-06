@@ -15,7 +15,7 @@ from app.config.settings import LLMServiceConfig, get_settings
 from app.exceptions.user_facing import InvalidToolSelectionError
 from app.models.pipeline_context import PipelineContext
 from app.models.tool import ToolParams
-from app.prompts.builder import CONNECTOR_HEADER
+from app.prompts.repository import render_prompt
 from app.request_analyzer.analyzer import RequestAnalyzer
 from app.tools.action_fence import guard_action_fence
 from app.tools.connector import ConnectorToolset, error_text
@@ -274,7 +274,7 @@ async def test_planned_search_reaches_the_service_with_ids_and_lands_untrusted_a
     assert req["request_message_id"] == "msg_1" and req["conversation_id"] == "conv_1" and req["trace_id"] == "00-abc-def-01"
     text = h.prompt_text
     assert f'<connector_result app="notion" tool="{SEARCH["name"]}" untrusted="true">' in text
-    assert big in text and "</connector_result>" in text and CONNECTOR_HEADER in text
+    assert big in text and "</connector_result>" in text and render_prompt("connectors.result_header") in text
     assert "[more results omitted]" not in text
     assert set(h.seen_in_analysis[0]) == {SEARCH["name"], FETCH["name"], CREATE["name"], UPDATE["name"]}
 

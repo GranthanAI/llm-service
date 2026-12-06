@@ -19,8 +19,8 @@ from dataclasses import dataclass, field
 
 from app.context.schemas import Message, Role
 from app.context_window.token_counter import TokenCounter
+from app.prompts.repository import render_prompt
 
-NOTE_HEADER = "Earlier in this conversation (condensed; some detail is omitted):"
 LINE_CLIP_CHARS = 180
 
 
@@ -91,7 +91,8 @@ def compact_history(
     note_budget = max(0, token_budget - used)
     lines = [f"{m.role.value.capitalize()}: {_clip(m.content, LINE_CLIP_CHARS)}" for m in older if m.role in (Role.USER, Role.ASSISTANT)]
     chosen: list[str] = []
-    header_cost = counter.count_text(NOTE_HEADER, provider) + 4
+    note_header = render_prompt("sections.compaction_note_header")
+    header_cost = counter.count_text(note_header, provider) + 4
     spent = header_cost
     for line in reversed(lines):                         # newest older turns first; the oldest are dropped first
         cost = counter.count_text(line, provider) + 1
@@ -104,7 +105,7 @@ def compact_history(
     result_messages = list(kept)
     note_added = False
     if chosen and spent <= note_budget:
-        note = Message(role=Role.SYSTEM, content=NOTE_HEADER + "\n" + "\n".join(chosen))
+        note = Message(role=Role.SYSTEM, content=note_header + "\n" + "\n".join(chosen))
         result_messages = [note, *kept]
         note_added = True
     after = sum(_tokens(counter, provider, m) for m in result_messages)

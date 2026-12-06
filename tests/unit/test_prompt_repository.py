@@ -229,3 +229,33 @@ def test_process_wide_repository_follows_settings_and_ignores_hot_reload_in_prod
 def test_the_real_prompts_folder_is_valid_and_has_every_required_prompt():
     repo = FilePromptRepository(REAL, required=REQUIRED_PROMPT_IDS)
     assert set(REQUIRED_PROMPT_IDS) <= set(repo.ids())
+
+
+def test_every_prompt_is_documented_in_the_readme():
+    readme = (REAL / "README.md").read_text(encoding="utf-8")
+    repo = FilePromptRepository(REAL)
+    assert [pid for pid in repo.ids() if f"`{pid}`" not in readme] == []
+    assert "agent/" in readme and (REAL / "agent").is_dir()
+
+
+def test_every_literal_prompt_id_in_the_code_exists_and_is_required():
+    import re
+
+    app = Path(__file__).resolve().parents[2] / "app"
+    used = set()
+    for path in app.rglob("*.py"):
+        used |= set(re.findall(r"render_prompt\(\s*\"([a-z_]+\.[a-z_]+)\"\s*[,)]", path.read_text(encoding="utf-8")))
+    assert used, "no render_prompt call found"
+    repo = FilePromptRepository(REAL)
+    assert used <= set(repo.ids())
+    assert used <= set(REQUIRED_PROMPT_IDS)
+    assert set(REQUIRED_PROMPT_IDS) <= set(repo.ids())
+
+
+def test_no_prompt_text_is_left_in_the_python_code():
+    import re
+
+    app = Path(__file__).resolve().parents[2] / "app"
+    hits = [str(p.relative_to(app)) for p in app.rglob("*.py") if re.search(r"You are|You decide|You fix|You suggest|You write|You rewrite",
+                                                                              p.read_text(encoding="utf-8"))]
+    assert hits == []

@@ -19,6 +19,7 @@ from app.exceptions.provider import (
     ProviderRateLimitError,
     ProviderTimeoutError,
 )
+from app.prompts.repository import render_prompt
 from app.providers.base import TRUNCATION_NOTICE, BaseProviderAdapter
 from app.providers.models import GenerationResponse
 from app.providers.usage_hook import report_usage
@@ -33,10 +34,6 @@ logger = get_logger("groq_adapter")
 # Groq's gpt-oss models sometimes try to call a built-in tool (browsing, code) even though none were
 # offered; the API then aborts the stream with this message. It is a model quirk, not a bad request, and
 # it happens before any text is produced, so the call can be retried safely.
-_NO_TOOLS_NUDGE = (
-    "\n\nAnswer in plain text using only the information in the conversation. "
-    "Do not call, request or mention any tools or functions."
-)
 _MAX_TOOL_CALL_RETRIES = 2
 GENERATION_MAX_TOKENS = 4096
 # A 429 says how long to wait ("Please try again in 16.4s"). Short waits are worth honouring once; long
@@ -127,12 +124,13 @@ def _is_spurious_tool_call(exc: Exception) -> bool:
 
 def _with_nudge(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Copy of `messages` with a no-tools instruction appended to the system message (or added)."""
+    nudge = render_prompt("system.groq_no_tools_nudge")
     out = [dict(m) for m in messages]
     for m in out:
         if m.get("role") == "system" and isinstance(m.get("content"), str):
-            m["content"] = m["content"] + _NO_TOOLS_NUDGE
+            m["content"] = m["content"] + "\n\n" + nudge
             return out
-    return [{"role": "system", "content": _NO_TOOLS_NUDGE.strip()}, *out]
+    return [{"role": "system", "content": nudge}, *out]
 
 
 class GroqAdapter(BaseProviderAdapter):

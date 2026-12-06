@@ -9,9 +9,10 @@ import yaml
 from app.context.schemas import ContextBundle, DocumentChunk, MemoryContext, RetrievalContext
 from app.models.generation_preferences import GenerationPreferences
 from app.models.pipeline_context import PipelineContext
-from app.prompts.builder import _FALLBACK_CONTRACT, PromptBuilder
+from app.prompts.builder import PromptBuilder
 from app.prompts.loader import PromptLoader
 from app.prompts.registry import PromptRegistry
+from app.prompts.repository import render_prompt
 from app.workflow_engine.modes import _SELECTABLE
 from app.workflow_engine.workflow_result import WorkflowResult
 
@@ -74,7 +75,7 @@ def test_missing_shared_templates_fall_back_to_a_minimal_contract_instead_of_non
     registry = _registry()
     registry.system_templates.clear()
     system = _compose("default", registry=registry).messages[0]["content"]
-    assert _FALLBACK_CONTRACT["base_system"] in system and _FALLBACK_CONTRACT["safety_guardrail"] in system
+    assert render_prompt("system.fallback_base_system") in system and render_prompt("system.fallback_safety_guardrail") in system
 
 
 def test_preferences_come_after_the_instructions_and_cannot_override_them():

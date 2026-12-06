@@ -21,6 +21,7 @@ from typing import Any
 import structlog
 
 from app.config.logging import get_logger
+from app.prompts.repository import render_prompt
 
 _MAX_TURN_CHARS = 400
 _MAX_QUERY_CHARS = 300
@@ -35,14 +36,6 @@ other same previous above earlier last next continue go ahead try once one point
 kya hai hain ho tha thi the mein me main se ka ki ke ko par pe aur ya nahi nahin kaise kaun kab kahan kyun kyu karna karo
 kar kare batao bata bolo dikhao samjhao samjha fir phir se wapas dobara ek aur iska iski iske uska uski uske yeh ye woh wo
 """.split())
-
-_SYSTEM = (
-    "You rewrite a user's last message into a standalone document-search query. Use the conversation only to resolve "
-    "references (it, again, that, point 3). Keep names, numbers, identifiers and technical terms exactly. Reply with JSON "
-    'only: {"standalone": "<the question in the user\'s own language, understandable without the conversation>", '
-    '"english": "<the same question in English>"}. Maximum 25 words each. Do not answer the question.'
-)
-
 
 @dataclass
 class RetrievalQuery:
@@ -105,8 +98,8 @@ class RetrievalQueryRewriter:
         if message and (self.clients or self.adapters):
             convo = "\n".join(f"{r}: {c.strip()[:_MAX_TURN_CHARS]}" for r, c in window)
             prompt = [
-                {"role": "system", "content": _SYSTEM},
-                {"role": "user", "content": f"Conversation:\n{convo or '(none)'}\n\nLast user message: {message}"},
+                {"role": "system", "content": render_prompt("retrieval.query_rewrite_system")},
+                {"role": "user", "content": render_prompt("retrieval.rewrite_user", conversation=convo or "(none)", message=message)},
             ]
         if prompt:
             parsed = await self._ask_model(prompt)
