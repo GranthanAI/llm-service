@@ -11,7 +11,7 @@ stops the start with a list of the problems instead of failing on the first chat
 prompts/
   README.md            this file
   analyzer/            request analyzer (planner) prompts                  .md
-  agent/               reserved for the agent prompts (R2); empty for now
+  agent/               the answering model's tools: when to use them, connected apps, refusals     .md
   connectors/          connected apps: follow-up loop, trust header, pending action   .md
   retrieval/           document and web search: query rewriting, passage header, coverage notes   .md
   followups/           follow-up question suggestions                      .yaml
@@ -257,7 +257,14 @@ Follow-up question suggestions after an answer (YAML).
 
 ### `agent/`
 
-Reserved for the agent prompts (R2). Empty for now.
+The answering model gets the tools itself (AGENT_TOOLS): its system block and the short results of calls the loop refuses.
 
-(no prompts yet)
+| id | file | variables | used by |
+|---|---|---|---|
+| `agent.connected_apps` | `agent/connected_apps.md` | `apps` | prompts/builder.py (_format_system) when the answering model has tools; one line per connected app, built from the tool descriptions |
+| `agent.refused_bad_args` | `agent/refused_bad_args.md` | none | agent/loop.py (AgentLoop._refusal): tool result for a call whose arguments were not valid JSON |
+| `agent.refused_duplicate` | `agent/refused_duplicate.md` | none | same; tool result for a call identical to an earlier one |
+| `agent.refused_limit` | `agent/refused_limit.md` | none | same; tool result for a call over the tool-call budget |
+| `agent.system` | `agent/system.md` | none | prompts/builder.py (_format_system) when the answering model has tools: when to use them, how to treat results |
+| `agent.tools_unavailable` | `agent/tools_unavailable.md` | none | prompts/builder.py (_format_system) when the user has tools but the chosen model or plan cannot use them |
 
