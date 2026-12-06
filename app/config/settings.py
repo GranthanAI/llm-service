@@ -136,7 +136,7 @@ class LLMServiceConfig(BaseSettings):
     connector_call_timeout_ms: int = Field(default=15000, ge=1000)
     connector_result_budget_chars: int = Field(default=24000, ge=1000)    # all connector text in one answer's prompt
     connector_followup_rounds: int = Field(default=2, ge=0, le=4)         # extra read rounds after the first connector results (0 = off)
-    connector_followup_budget_ms: int = Field(default=12000, ge=1000)     # all follow-up rounds of one request
+    connector_followup_budget_ms: int = Field(default=25000, ge=1000)     # all follow-up rounds of one request
 
     # ---- Context budget (application policy; independent of provider rate limits) ----
     # Max tokens one request's effective context may use (system + history + memory + retrieval + tools + output

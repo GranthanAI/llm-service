@@ -28,7 +28,7 @@ Lint: `ruff check app tests` clean, `mypy app` clean. Full suite: 1008 passed, 3
 
 A one-shot planner often picks a poor first search or none. After the first connector results `ConnectorFollowUp`
 (`app/tools/connector_loop.py`) asks the analysis model, at most `CONNECTOR_FOLLOWUP_ROUNDS` (default 2, 0 = off) times within
-`CONNECTOR_FOLLOWUP_BUDGET_MS` (default 12000), whether the results answer the message; if not it runs up to 2 further READ
+`CONNECTOR_FOLLOWUP_BUDGET_MS` (default 25000), whether the results answer the message; if not it runs up to 2 further READ
 tools (refined query, fetch of an id a result named). Never writes, never repeats a call, never raises: any failure ends the
 loop and the answer is written from what was gathered. It adds model calls only to requests that already ran a connector tool.
 The planner prompt also lists the connected apps and plans a search for name-free "our repo / my docs" questions.
