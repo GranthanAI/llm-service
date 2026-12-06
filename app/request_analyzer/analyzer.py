@@ -88,6 +88,7 @@ class RequestAnalyzer:
         self,
         ctx: PipelineContext,
         tools_schema: list[dict[str, Any]] | None = None,
+        plan_tools: bool = True,
     ) -> ExecutionPlan:
         """
         Analyze request context and produce ExecutionPlan.
@@ -96,9 +97,11 @@ class RequestAnalyzer:
         retries the same analysis via NVIDIA before giving up to SafeDefaultPlan.
         """
         start_time = time.perf_counter()
-        if tools_schema is None and self.tool_registry is not None and self.tool_registry.has_request_tools():
+        if plan_tools and tools_schema is None and self.tool_registry is not None and self.tool_registry.has_request_tools():
             tools_schema = self.tool_registry.get_all_schemas()      # built-in + this user's connector tools
-        messages = self.prompt_builder.build_prompt(ctx, tools_schema)
+        # plan_tools False (AGENT_TOOLS): intent and mode only; the answering model picks its tools itself
+        messages = self.prompt_builder.build_prompt(ctx, tools_schema) if plan_tools else self.prompt_builder.build_prompt(
+            ctx, None, plan_tools=False)
         groq_exc: Exception | None = None
 
         try:
@@ -286,7 +289,7 @@ class RequestAnalyzer:
             self.logger.info("Safety override applied: deep_research is disabled, reverted to default mode")
             plan.mode = UserMode.DEFAULT
 
-        # Override Rule 2: Web search feature flag enforcement
+        # Override Rule 2: Web search feature flag enforcement (an answering model with tools is never planned for)
         if not self.config.enable_web_search and plan.tools:
             plan.tools = [t for t in plan.tools if t.tool_name != "web_search"]
 

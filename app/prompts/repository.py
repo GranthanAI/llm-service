@@ -295,7 +295,7 @@ REQUIRED_PROMPT_IDS: tuple[str, ...] = (
     "agent.connected_apps", "agent.refused_bad_args", "agent.refused_duplicate", "agent.refused_limit", "agent.system",
     "agent.tools_unavailable",
     "analyzer.connected_apps_header", "analyzer.connector_rules", "analyzer.no_graph", "analyzer.no_memory",
-    "analyzer.no_retrieval", "analyzer.system",
+    "analyzer.no_retrieval", "analyzer.system", "analyzer.system_no_tools",
     "connectors.action_pending", "connectors.followup_system", "connectors.followup_user", "connectors.result_header",
     "followups.followups",
     "language.hinglish_rules", "language.reminder_hinglish", "language.reminder_named", "language.rule_auto",

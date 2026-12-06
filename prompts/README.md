@@ -113,6 +113,7 @@ Request analyzer (planner call): decides intent, mode and tools.
 | `analyzer.no_graph` | `analyzer/no_graph.md` | none | same; value of formatted_graph when there is none |
 | `analyzer.no_memory` | `analyzer/no_memory.md` | none | same; value of formatted_memory when there is none |
 | `analyzer.no_retrieval` | `analyzer/no_retrieval.md` | none | same; value of formatted_retrieval when there is none |
+| `analyzer.system_no_tools` | `analyzer/system_no_tools.md` | `formatted_memory`, `formatted_graph`, `formatted_retrieval`, `mode_hint` | request_analyzer/prompt_template.py (AnalysisPromptBuilder.build_prompt) when AGENT_TOOLS is on: the planner picks intent and mode, not tools |
 | `analyzer.system` | `analyzer/system.md` | `formatted_memory`, `formatted_graph`, `formatted_retrieval`, `tools_json_schema`, `connected_apps`, `connector_rules`, `mode_hint` | request_analyzer/prompt_template.py (AnalysisPromptBuilder.build_prompt) |
 
 ### `connectors/`

@@ -24,6 +24,8 @@ class ToolSpec:
     name: str
     description: str
     parameters: dict[str, Any] = field(default_factory=lambda: {"type": "object", "properties": {}})
+    # May the user pick this tool in the tool picker (it then runs first)? Service-side only: never sent to a model.
+    user_selectable: bool = field(default=False, compare=False)
 
 
 @dataclass(frozen=True)

@@ -79,6 +79,15 @@ class PipelineContext(BaseModel):
     connector_state: Any = Field(default=None, exclude=True)
     connector_action: dict[str, str] | None = None
 
+    # Agent tools (AGENT_TOOLS): the answering model has the tools. agent_apps is the system-prompt block of connected apps,
+    # agent_tools_unavailable says the user has tools but the chosen model / plan cannot take them, tools_used is what the
+    # model really called (names, in order), toolset is the request's RequestToolset (graph nodes call it too).
+    agent_tools_active: bool = False
+    agent_apps: str = ""
+    agent_tools_unavailable: bool = False
+    tools_used: list[str] = Field(default_factory=list)
+    toolset: Any = Field(default=None, exclude=True)
+
     # Post-dispatch (set during Generation / Streaming / Publishing)
     engine_type: str | None = None  # "mode_handler" | "langgraph"
     selected_provider: str | None = None  # "nvidia" | "gemini"

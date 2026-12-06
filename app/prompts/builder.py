@@ -334,7 +334,7 @@ class PromptBuilder:
         user_name = ctx.user_id or "User"
         mode_system = template.system.replace("{user_name}", user_name).strip()
         # Layers, in order: shared contract -> safety -> mode-specific instructions -> user preferences.
-        base_system = "\n\n".join(part for part in (self._shared_contract(), mode_system) if part)
+        base_system = "\n\n".join(part for part in (self._shared_contract(), self._agent_block(ctx), mode_system) if part)
         # User preferences come AFTER the base instructions and state they cannot
         # override them (see app/models/generation_preferences.py). Empty when all defaults.
         custom_block = format_custom_mode_block(ctx.custom_mode)
@@ -344,6 +344,17 @@ class PromptBuilder:
             base_system = f"{base_system}\n\n{ctx.visualization_guidance}"
         preferences_block = format_preferences_block(ctx.preferences)
         return f"{base_system}\n\n{preferences_block}" if preferences_block else base_system
+
+    @staticmethod
+    def _agent_block(ctx: PipelineContext) -> str:
+        """When the answering model has tools (AGENT_TOOLS): when to use them and which apps are connected. When the user has
+        tools but this model / plan cannot take them: a one-line honesty note instead. Placed right after the shared contract,
+        before anything that differs per mode or user, so the longest possible prefix stays the same between requests."""
+        if ctx.agent_tools_active:
+            return "\n\n".join(p for p in (render_prompt("agent.system"), ctx.agent_apps) if p)
+        if ctx.agent_tools_unavailable:
+            return render_prompt("agent.tools_unavailable")
+        return ""
 
     def _shared_contract(self) -> str:
         """The contract every generation shares (base_system) plus the safety guardrail. If a file is

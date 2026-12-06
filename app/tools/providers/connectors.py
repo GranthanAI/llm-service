@@ -55,7 +55,8 @@ class ConnectorToolProvider:
             description += f" Do not use when: {info.when_not_to_use}"
         if info.risk == "write":
             description += " This changes data in the user's app: it asks the user for approval first, so call it only when they explicitly asked for the change."
-        return ToolSpec(info.name, description, info.parameters or {"type": "object", "properties": {}})
+        return ToolSpec(info.name, description, info.parameters or {"type": "object", "properties": {}},
+                        user_selectable=info.user_selectable and info.risk != "write")
 
     async def list_for(self, ctx: ToolContext) -> list[ToolSpec]:
         infos = await self.client.list_tools(ctx.user_id)         # never raises: an outage is an empty list

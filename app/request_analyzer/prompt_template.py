@@ -56,8 +56,10 @@ class AnalysisPromptBuilder:
         self,
         ctx: PipelineContext,
         tools_schema: list[dict[str, Any]] | None = None,
+        plan_tools: bool = True,
     ) -> list[dict[str, str]]:
-        """Construct system and user messages for Groq JSON planning inference."""
+        """Construct system and user messages for Groq JSON planning inference. With plan_tools False (AGENT_TOOLS: the
+        answering model chooses its tools) the prompt has no tool sections and the plan has no tools."""
         # 1. Format memory
         formatted_memory = render_prompt("analyzer.no_memory")
         if ctx.context_bundle and ctx.context_bundle.memory:
@@ -97,11 +99,19 @@ class AnalysisPromptBuilder:
                     lines.append(f"[{i}] (Score: {chunk.score:.2f}): {snippet}...")
                 formatted_retrieval = "\n".join(lines)
 
-        # 4. Format tools
-        tools_json = slim_tools_json(tools_schema)
-
         # 5. Format mode hint
         mode_hint_str = ctx.mode_hint.value if ctx.mode_hint else "none"
+
+        if not plan_tools:
+            return [
+                {"role": "system", "content": render_prompt(
+                    "analyzer.system_no_tools", formatted_memory=formatted_memory, formatted_graph=formatted_graph,
+                    formatted_retrieval=formatted_retrieval, mode_hint=mode_hint_str)},
+                {"role": "user", "content": ctx.user_message},
+            ]
+
+        # 4. Format tools
+        tools_json = slim_tools_json(tools_schema)
 
         # Build populated system prompt
         has_connector_tools = any("__" in str(t.get("name", "")) for t in (tools_schema or []))
