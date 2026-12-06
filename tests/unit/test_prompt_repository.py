@@ -259,3 +259,13 @@ def test_no_prompt_text_is_left_in_the_python_code():
     hits = [str(p.relative_to(app)) for p in app.rglob("*.py") if re.search(r"You are|You decide|You fix|You suggest|You write|You rewrite",
                                                                               p.read_text(encoding="utf-8"))]
     assert hits == []
+
+
+def test_every_markdown_prompt_renders_with_exactly_its_declared_variables():
+    repo = FilePromptRepository(REAL)
+    for pid in repo.ids():
+        prompt = repo.get(pid)
+        if prompt.format == "yaml":
+            continue
+        text = repo.render(pid, **{name: f"<{name}>" for name in prompt.variables})
+        assert text.strip() and all(f"<{name}>" in text for name in prompt.variables), pid
