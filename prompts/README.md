@@ -269,3 +269,11 @@ The answering model gets the tools itself (AGENT_TOOLS): its system block and th
 | `agent.system` | `agent/system.md` | none | prompts/builder.py (_format_system) when the answering model has tools: when to use them, how to treat results |
 | `agent.tools_unavailable` | `agent/tools_unavailable.md` | none | prompts/builder.py (_format_system) when the user has tools but the chosen model or plan cannot use them |
 
+
+### Deletable once AGENT_TOOLS is permanent
+
+These prompts (and the code that renders them) serve only the planner-based path that runs with `AGENT_TOOLS=false`; nothing else uses them.
+Delete them together, then remove their ids from `REQUIRED_PROMPT_IDS` and their rows above:
+
+- `analyzer.connector_rules`, `analyzer.connected_apps_header`, and the `tools_json_schema`, `connected_apps`, `connector_rules` variables of `analyzer.system` (the analyzer then always uses `analyzer.system_no_tools`, renamed back to `analyzer.system`);
+- `connectors.followup_system`, `connectors.followup_user` (tools/connector_loop.py, ConnectorFollowUp). `connectors.result_header` and `connectors.action_pending` stay: the prompt builder and the agent's connector provider use them.
