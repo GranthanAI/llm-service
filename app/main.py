@@ -39,6 +39,7 @@ from app.grpc.clients import (
 from app.pipeline.request_pipeline import RequestPipeline
 from app.producers.kafka_producer import KafkaPublisher
 from app.prompts import PromptBuilder, PromptLoader, PromptRegistry
+from app.prompts.repository import get_prompt_repository
 from app.providers import (
     GeminiAdapter,
     GenerationRouter,
@@ -258,7 +259,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     )
 
     # 8. Initialize Prompt Engine (Phase 13) & Context Window Manager (Phase 14)
-    prompt_loader = PromptLoader()
+    prompt_repository = get_prompt_repository()      # validates every prompt file: a broken or missing prompt stops startup
+    prompt_loader = PromptLoader(repository=prompt_repository)
     prompt_registry = PromptRegistry(loader=prompt_loader)
     prompt_builder = PromptBuilder(registry=prompt_registry)
     context_window_manager = ContextWindowManager()

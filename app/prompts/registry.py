@@ -37,8 +37,23 @@ class PromptRegistry:
         self.latest_system_versions: dict[str, str] = {}
         self.latest_partial_versions: dict[str, str] = {}
 
+        self._loader = loader
+        self._revision = getattr(loader, "revision", 0)
         if loader is not None:
             self.load_from_loader(loader)
+
+    def _sync(self) -> None:
+        """Hot reload (development): when a prompt file changed, register the templates again."""
+        loader = self._loader
+        if loader is None:
+            return
+        revision = getattr(loader, "revision", 0)
+        if revision == self._revision:
+            return
+        self._revision = revision
+        for table in (self.mode_templates, self.graph_node_templates, self.system_templates, self.partial_templates):
+            table.clear()
+        self.load_from_loader(loader)
 
     def load_from_loader(self, loader: PromptLoader) -> None:
         """Loads all templates from the given loader and registers them."""
@@ -71,6 +86,7 @@ class PromptRegistry:
 
     def get_system_template(self, name: str, version: str | None = None) -> PromptTemplateConfig:
         """Retrieves a system-level prompt template by name and optional version."""
+        self._sync()
         n = name.lower()
         v = version or self.latest_system_versions.get(n)
         if not v or (n, v) not in self.system_templates:
@@ -83,6 +99,7 @@ class PromptRegistry:
 
     def get_template(self, name: str, version: str | None = None) -> PromptTemplateConfig:
         """Retrieves a reusable section partial template by name and optional version."""
+        self._sync()
         n = name.lower()
         v = version or self.latest_partial_versions.get(n)
         if not v or (n, v) not in self.partial_templates:
@@ -111,6 +128,7 @@ class PromptRegistry:
 
     def get_mode_template(self, mode: str, version: str | None = None) -> PromptTemplateConfig:
         """Retrieves a mode-level prompt template by mode and optional version."""
+        self._sync()
         m = mode.lower()
         v = version or self.latest_mode_versions.get(m)
         if not v or (m, v) not in self.mode_templates:
@@ -125,6 +143,7 @@ class PromptRegistry:
         self, graph: str, node: str, version: str | None = None
     ) -> PromptTemplateConfig:
         """Retrieves a graph node prompt fragment."""
+        self._sync()
         g = graph.lower()
         n = node.lower()
         v = version or self.latest_node_versions.get((g, n))

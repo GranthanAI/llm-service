@@ -15,7 +15,7 @@ from app.prompts.registry import PromptRegistry
 from app.workflow_engine.modes import _SELECTABLE
 from app.workflow_engine.workflow_result import WorkflowResult
 
-PROMPTS = Path(__file__).resolve().parents[2] / "app" / "prompts"
+PROMPTS = Path(__file__).resolve().parents[2] / "prompts"
 MODES = ["default", "ask_files"] + [m.value for m, _n, _d in _SELECTABLE]
 ENGINE = {"smart": "langgraph", "deep_research": "langgraph"}
 

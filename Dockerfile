@@ -27,6 +27,8 @@ RUN uv pip install --system -e ".[dev]"
 
 # Copy application source code
 COPY app/ ./app/
+# Every prompt text the service sends to a model (one file per prompt); PROMPTS_DIR defaults to /app/prompts
+COPY prompts/ ./prompts/
 COPY config/ ./config/
 COPY scripts/ ./scripts/
 COPY docs/ ./docs/

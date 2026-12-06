@@ -32,6 +32,6 @@ group go first (stable order); an explicitly chosen model is respected; with non
 
 ## Follow-ups
 Settings: `FOLLOWUPS_ENABLED` (true), `FOLLOWUP_MODEL` (empty = `gemini-3.1-flash-lite` with a Google key, else the Groq request-analysis
-model), `FOLLOWUP_TIMEOUT_MS` (4000), `FOLLOWUP_MAX_TOKENS` (300). Prompt: `app/prompts/followups/followups_v1.yaml`.
+model), `FOLLOWUP_TIMEOUT_MS` (4000), `FOLLOWUP_MAX_TOKENS` (300). Prompt: `prompts/followups/followups_v1.yaml`.
 Runs only for a successful answer of at least 200 characters with `suggest_followups` on; metric `followups_total{outcome=published|skipped|timeout|invalid|error}`;
 the call's cost goes out on `usage.metered` (feature `followups`).

@@ -257,7 +257,7 @@ def test_smart_generation_prompt_requires_source_links_and_limits_tables():
     from pathlib import Path
 
     import yaml
-    d = yaml.safe_load((Path(__file__).resolve().parents[2] / "app/prompts/smart/generation_v1.yaml").read_text(encoding="utf-8"))
+    d = yaml.safe_load((Path(__file__).resolve().parents[2] / "prompts/smart/generation_v1.yaml").read_text(encoding="utf-8"))
     text = d["system"]
     assert "[Title](URL)" in text and '"Sources" list' in text
     assert "never put a single answer or an explanation in a table" in text

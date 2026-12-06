@@ -1,0 +1,2 @@
+# Prompt files are read verbatim: keep LF line endings so the text is identical on every platform and in the image.
+prompts/** text eol=lf

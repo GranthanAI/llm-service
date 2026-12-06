@@ -11,6 +11,8 @@ from typing import Literal
 from pydantic import AliasChoices, Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from app.config.prompts import default_prompts_dir
+
 
 class LLMServiceConfig(BaseSettings):
     model_config = SettingsConfigDict(
@@ -158,6 +160,10 @@ class LLMServiceConfig(BaseSettings):
     # prompt_retrieved_history_enabled: render the older messages memory-service retrieved for the question
     #   ("Earlier Messages From This Conversation"). Default ON: it only adds a section when such messages exist.
     prompt_history_as_messages: bool = False
+    # prompts_dir (PROMPTS_DIR): the folder with every prompt text, one file per prompt (default: prompts/ at the repo root).
+    # prompts_hot_reload (PROMPTS_HOT_RELOAD): re-read edited prompt files without a restart. Development only: ignored in production.
+    prompts_dir: Path = Field(default_factory=default_prompts_dir)
+    prompts_hot_reload: bool = False
     prompt_retrieved_history_enabled: bool = True
 
     # ---- Document retrieval (see docs/retrieval-quality.md in retrieval-service and docs/retrieval-llm-flags.md) ----

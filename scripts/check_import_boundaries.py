@@ -24,6 +24,8 @@ RULES = [
     {
         "source_dir": ROOT / "tools",
         "forbidden_imports": ["app.context", "app.grpc.clients", "app.prompts"],
+        # Reading its own prompt text from the prompts folder is allowed; the prompt builder and registry are not.
+        "allowed_imports": ["app.prompts.repository"],
         "reason": "Tools must not wrap or duplicate baseline context or prompts",
     },
     {
@@ -44,7 +46,11 @@ RULES = [
 ]
 
 
-def check_file(file_path: Path, forbidden: list[str]) -> list[str]:
+def _allowed(name: str, allowed: list[str]) -> bool:
+    return any(name == a or name.startswith(a + ".") for a in allowed)
+
+
+def check_file(file_path: Path, forbidden: list[str], allowed: list[str] | None = None) -> list[str]:
     violations = []
     try:
         with open(file_path, encoding="utf-8") as f:
@@ -55,11 +61,15 @@ def check_file(file_path: Path, forbidden: list[str]) -> list[str]:
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             for alias in node.names:
+                if _allowed(alias.name, allowed or []):
+                    continue
                 for f_imp in forbidden:
                     if alias.name == f_imp or alias.name.startswith(f_imp + "."):
                         violations.append(f"Line {node.lineno}: 'import {alias.name}'")
         elif isinstance(node, ast.ImportFrom):
             module = node.module or ""
+            if _allowed(module, allowed or []):
+                continue
             for f_imp in forbidden:
                 if module == f_imp or module.startswith(f_imp + "."):
                     violations.append(f"Line {node.lineno}: 'from {module} import ...'")
@@ -81,7 +91,7 @@ def main() -> int:
             continue
 
         for py_file in source_dir.rglob("*.py"):
-            violations = check_file(py_file, forbidden)
+            violations = check_file(py_file, forbidden, rule.get("allowed_imports"))
             if violations:
                 for v in violations:
                     all_violations.append(

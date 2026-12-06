@@ -12,12 +12,10 @@ the user a message.
 import asyncio
 import json
 import re
-from pathlib import Path
 from typing import Any
 
-import yaml
-
 from app.config.logging import get_logger
+from app.prompts.repository import get_prompt_repository
 from app.usage.collector import UsageCollector, usage_purpose
 from app.utils.metrics import FOLLOWUPS_TOTAL
 
@@ -27,12 +25,14 @@ MIN_ANSWER_CHARS = 200
 ANSWER_TAIL_CHARS = 1500
 MAX_QUESTION_CHARS = 120
 MAX_SUGGESTIONS = 3
-PROMPT_FILE = Path(__file__).resolve().parent.parent / "prompts" / "followups" / "followups_v1.yaml"
+PROMPT_ID = "followups.followups"
 _FENCE = re.compile(r"^```[a-zA-Z]*\s*|\s*```$")
 
 
-def load_prompt(path: Path = PROMPT_FILE) -> dict[str, Any]:
-    return yaml.safe_load(path.read_text(encoding="utf-8"))
+def load_prompt() -> dict[str, Any]:
+    """The follow-up prompt (prompts/followups/followups_v1.yaml) as a dict: name, version, system, user_template."""
+    config = get_prompt_repository().get(PROMPT_ID).config
+    return config.model_dump() if config is not None else {}
 
 
 def parse_suggestions(reply: str) -> list[str]:
@@ -69,8 +69,12 @@ class FollowupService:
         self.timeout_s = timeout_ms / 1000.0
         self.max_tokens = max_tokens
         self.model_resolver = model_resolver
-        self.prompt = prompt or load_prompt()
+        self._prompt = prompt                  # tests inject one; otherwise read from the prompts folder on each use (hot reload)
         self._tasks: set[asyncio.Task] = set()
+
+    @property
+    def prompt(self) -> dict[str, Any]:
+        return self._prompt or load_prompt()
 
     # ---- start -------------------------------------------------------------------------------------------------
 
