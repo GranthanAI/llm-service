@@ -248,7 +248,8 @@ class KafkaPublisher:
                 else 0.0
             ),
             finish_reason="stop",
-            tools_used=[t.tool_name for t in (plan.tools if plan else [])],
+            # what the answering model really called (AGENT_TOOLS), else what the planner planned (old path)
+            tools_used=list(ctx.tools_used) or [t.tool_name for t in (plan.tools if plan else [])],
             context_sources=list(
                 filter(
                     None,

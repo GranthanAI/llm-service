@@ -63,6 +63,7 @@ class Container:
         self.tool_registry: ToolRegistry | None = None
         self.tool_dispatcher: ToolDispatcher | None = None
         self.connector_client: Any | None = None       # ConnectorClient when ENABLE_CONNECTORS
+        self.agent_runtime: Any | None = None          # AgentRuntime when AGENT_TOOLS (the answering model gets the tools)
 
         # Workflow Engine & Dispatcher (Phase 7)
         self.mode_dispatcher: ModeDispatcher | None = None

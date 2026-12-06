@@ -117,4 +117,5 @@ class ModeDispatcher:
             "plan_is_fallback": plan.analysis_confidence == 0.0 or plan.groq_model_used == "fallback_safe_default",
             "tool_results": [],
             "draft_response": None,
+            "toolset": getattr(ctx, "toolset", None),
         }

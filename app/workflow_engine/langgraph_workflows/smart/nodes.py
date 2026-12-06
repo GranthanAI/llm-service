@@ -11,6 +11,7 @@ import structlog
 
 from app.config.logging import get_logger
 from app.models.execution_plan import ToolCall
+from app.tools.bridge import run_tool_calls
 from app.tools.dispatcher import ToolDispatcher
 from app.utils.metrics import LANGGRAPH_LOOP_ITERATIONS, LANGGRAPH_NODE_DURATION
 from app.utils.tracing import get_tracer
@@ -202,8 +203,8 @@ def make_execution_node(
 
             satisfied_id = next_call.params.get("sub_task_id")
             clean = next_call.model_copy(update={"params": {k: v for k, v in next_call.params.items() if k != "sub_task_id"}})
-            results = await tool_dispatcher.dispatch(
-                [clean],
+            results = await run_tool_calls(
+                state.get("toolset"), tool_dispatcher, [clean],
                 trace_id=state.get("trace_id", ""),
                 user_id=state.get("user_id", ""),
                 conversation_id=state.get("conversation_id", ""),

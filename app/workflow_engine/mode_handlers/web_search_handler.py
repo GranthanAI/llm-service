@@ -50,7 +50,9 @@ class WebSearchHandler:
             )
 
         tool_outputs: list[ToolResult] = []
-        if self.tool_dispatcher:
+        # AGENT_TOOLS: the answering model searches itself (the pipeline forces web_search as its first call), so the
+        # handler runs nothing; it only gathers the conversation.
+        if self.tool_dispatcher and not getattr(ctx, "agent_tools_active", False):
             self.logger.debug(
                 "Dispatching required web search",
                 tools_count=len(tools),

@@ -24,6 +24,7 @@ from app.exceptions.user_facing import DocumentContextUnavailableError, InvalidM
 from app.models.execution_plan import UserMode
 from app.models.pipeline_context import PipelineContext
 from app.models.request import ChatMessageCreatedEvent
+from app.pipeline.agent_runtime import AgentRuntime
 from app.producers.kafka_producer import KafkaPublisher
 from app.prompts.builder import PromptBuilder
 from app.providers.registry import think_output_tokens
@@ -40,6 +41,8 @@ from app.tools.selection import (
     build_selected_calls,
     drop_calls_covered_by_mode,
     filter_default_tools,
+    normalize_selection,
+    select_from_toolset,
 )
 from app.usage.collector import UsageCollector, current_collector, usage_purpose, use_collector
 from app.utils.error_handler import ErrorHandler
@@ -77,6 +80,7 @@ class RequestPipeline:
         group_chains: Any | None = None,
         connector_toolset: Any | None = None,
         connector_followup: Any | None = None,
+        agent_runtime: AgentRuntime | None = None,
     ):
         self.context_collector = context_collector
         self.request_analyzer = request_analyzer
@@ -97,6 +101,8 @@ class RequestPipeline:
         self.connector_toolset = connector_toolset
         # ConnectorFollowUp: a bounded read-only second look after the first connector results. None = no follow-up.
         self.connector_followup = connector_followup
+        # AgentRuntime: the answering model gets the tools (AGENT_TOOLS). None = not wired; the old path runs.
+        self.agent = agent_runtime
         # GroupChainBuilder (billing model groups); None = group routing not configured.
         self.group_chains = group_chains
         # Default: rewrite follow-up search queries with the analyzer's Groq client when one exists.
@@ -112,10 +118,15 @@ class RequestPipeline:
         provider = {"gemini": "google"}.get(provider, provider)
         return (registry.catalog_id(provider, provider_model) if registry is not None else None) or provider_model
 
+    @property
+    def agent_mode(self) -> bool:
+        """AGENT_TOOLS on AND the agent runtime wired: the answering model has the tools; the analyzer plans none."""
+        return bool(self.config.agent_tools) and self.agent is not None
+
     async def run(self, event: ChatMessageCreatedEvent) -> None:
         """One request = one usage collector (a ContextVar, so shared adapters report into the right request)."""
         with use_collector(UsageCollector(model_resolver=self._catalog_model)):
-            if self.connector_toolset is None or self.tool_registry is None:
+            if self.agent_mode or self.connector_toolset is None or self.tool_registry is None:
                 await self._run(event)
                 return
             # The user's connected-app tools exist for THIS request only: the whole request (analysis, selected tools,
@@ -169,12 +180,19 @@ class RequestPipeline:
             # Unknown / disabled / un-runnable tools are rejected with a clear message; nothing runs.
             # Saved DEFAULT tools (not chosen on this message) are filtered to what still
             # works instead of failing the message; explicit choices stay strict.
-            if event.defaults_applied.tools:
-                ctx.selected_tools, dropped_tools = filter_default_tools(ctx.selected_tools, self.tool_registry)
-                if dropped_tools:
-                    self.logger.info("default_tools_skipped", dropped=dropped_tools, **ids)
-            selected_calls = build_selected_calls(ctx.selected_tools, self.tool_registry, ctx.user_message)
-            timing["tools_selected"] = len(selected_calls)
+            agent_mode = self.agent_mode
+            if agent_mode:
+                # The user's picks are checked against this request's toolset (opened after analysis) and become the model's
+                # first tool_choice; nothing is dispatched here.
+                selected_calls: list = []
+                timing["tools_selected"] = len(normalize_selection(ctx.selected_tools))
+            else:
+                if event.defaults_applied.tools:
+                    ctx.selected_tools, dropped_tools = filter_default_tools(ctx.selected_tools, self.tool_registry)
+                    if dropped_tools:
+                        self.logger.info("default_tools_skipped", dropped=dropped_tools, **ids)
+                selected_calls = build_selected_calls(ctx.selected_tools, self.tool_registry, ctx.user_message)
+                timing["tools_selected"] = len(selected_calls)
             # Explicit response mode (None = Auto). Unknown / disabled modes are rejected, never ignored.
             # A saved DEFAULT mode that is no longer available falls back to Auto.
             requested_mode: UserMode | None
@@ -199,6 +217,7 @@ class RequestPipeline:
                 self.config.enable_fast_path
                 and not ctx.safety_check_failed
                 and not selected_calls
+                and not (agent_mode and ctx.selected_tools)
                 and ctx.custom_mode is None          # a custom mode always runs its own path
                 and is_simple_smalltalk(
                     ctx.user_message, file_ids=ctx.file_ids, mode_hint=ctx.mode_hint
@@ -225,7 +244,10 @@ class RequestPipeline:
                 plan.analysis_confidence = 1.0
             else:
                 with usage_purpose("request_analysis"):
-                    plan = await self.request_analyzer.analyze(ctx)
+                    plan = await (self.request_analyzer.analyze(ctx, plan_tools=False) if agent_mode
+                                  else self.request_analyzer.analyze(ctx))
+            if agent_mode:
+                plan.tools = []          # the answering model chooses its tools; a plan never carries any
             plan = apply_requested_mode(plan, requested_mode, self.config)
             # Web search mode already runs the search: do not run it again for an explicit tool pick.
             selected_calls = drop_calls_covered_by_mode(selected_calls, plan.mode)
@@ -234,11 +256,16 @@ class RequestPipeline:
                 self.config, getattr(plan.mode, "value", plan.mode), requested=ctx.include_diagrams)
             t = _lap("analysis_ms", t)
 
+            # 3b. Agent tools: this request's toolset, the tool-capable model chain, and the user's picks as the first tool_choice.
+            agent_run: dict[str, Any] | None = None
+            if agent_mode and not fast:
+                agent_run = await self._prepare_agent(ctx, event, plan, ids)
+
             # 4. Workflow Dispatch (Mode Handler or LangGraph)
             # A follow-up like "check again and tell" is useless to a search engine on its own: build a
             # standalone query from the conversation before any search tool runs.
             search_plan_tools = [t_ for t_ in plan.tools if t_.tool_name == "web_search"]
-            if (
+            if agent_run is None and (
                 plan.mode == UserMode.WEB_SEARCH
                 or search_plan_tools
                 or any(c.tool_name == "web_search" for c in selected_calls)
@@ -298,9 +325,10 @@ class RequestPipeline:
                 )
 
             # 6. Context Window Management (trim to model budget)
-            group_chain = self._group_chain(ctx)       # None = legacy chain (no billing grant)
+            group_chain = agent_run["chain"] if agent_run else self._group_chain(ctx)       # None = legacy chain (no billing grant)
             provider_name, target_model, max_tokens, trimmed, fit = self._fit_to_first_fitting_provider(
-                result=result, ctx=ctx, composed=composed, chain=group_chain)
+                result=result, ctx=ctx, composed=composed, chain=group_chain,
+                extra_reserve=agent_run["reserve_tokens"] if agent_run else 0)
             timing["context_tokens"] = fit.tokens_after
             timing["context_compaction"] = fit.compaction
             t = _lap("prompt_ms", t)
@@ -315,9 +343,17 @@ class RequestPipeline:
             }
             if ctx.think:           # each adapter that can reason maps this to its own parameter; others ignore it
                 params["think"] = True
-            router = group_chain if group_chain is not None else self.generation_router
-            token_iter = self._track_route(router.generate_stream(trimmed, params), params, ctx)
-            if self.connector_toolset is not None:
+            if agent_run is not None:
+                # The answering model runs the loop: tools, results, more tools, until it writes the answer. The approval fence
+                # of a write is appended by the service once the loop has ended.
+                loop = self.agent.new_loop(agent_run["chain"], ctx.toolset)       # type: ignore[union-attr]  # agent_run implies self.agent
+                token_iter = self._track_route(
+                    self._agent_tokens(loop, trimmed.messages, params, agent_run["first_choice"], ctx), params, ctx)
+                token_iter = guard_action_fence(token_iter, lambda: ctx.connector_action)
+            else:
+                router = group_chain if group_chain is not None else self.generation_router
+                token_iter = self._track_route(router.generate_stream(trimmed, params), params, ctx)
+            if agent_run is None and self.connector_toolset is not None:
                 # Only the service may write the approval-card fence: drop one the model wrote, append ours at the very end.
                 token_iter = guard_action_fence(token_iter, lambda: ctx.connector_action)
 
@@ -359,6 +395,56 @@ class RequestPipeline:
                     message_id=ctx.message_id,
                 )
 
+    async def _prepare_agent(self, ctx: PipelineContext, event: ChatMessageCreatedEvent, plan: Any, ids: dict) -> dict[str, Any] | None:
+        """Opens the request's toolset and, when a tool-capable model may serve it, returns what the loop needs:
+        {"chain", "first_choice", "reserve_tokens"}. None = this request is answered without tools (no tools exist for the user,
+        or the chosen model / plan cannot take them: then the answer says so in one line when the user has connected apps)."""
+        assert self.agent is not None
+        mode = getattr(plan.mode, "value", str(plan.mode))
+        toolset = await self.agent.open_toolset(ctx, mode)
+        ctx.toolset = toolset
+        picks, dropped = select_from_toolset(ctx.selected_tools, toolset, strict=not event.defaults_applied.tools)
+        if dropped:
+            self.logger.info("default_tools_skipped", dropped=dropped, **ids)
+        ctx.selected_tools = picks
+        if not toolset:
+            return None
+        chain, route = self.agent.tool_chain(ctx.billing)
+        if chain is None:
+            self.logger.info("agent_tools_not_offered", reason=route.reason, group=route.group, tools=toolset.names, **ids)
+            ctx.agent_tools_unavailable = bool(picks) or any("__" in n for n in toolset.names)
+            return None
+        ctx.agent_tools_active = True
+        ctx.agent_apps = self.agent.connected_apps(toolset)
+        first_choice: Any = None
+        if len(picks) == 1:
+            first_choice = {"name": picks[0]}
+        elif picks:
+            first_choice = "required"               # several picks: one API choice cannot name them all; the model calls at least one
+        elif plan.mode == UserMode.WEB_SEARCH and toolset.has("web_search"):
+            first_choice = {"name": "web_search"}   # Web search mode always searches; the model writes the query itself
+        tool_chars = sum(len(s.name) + len(s.description) + len(str(s.parameters)) for s in toolset.specs)
+        reserve = tool_chars // 3 + self.agent.budgets.result_chars // 3      # the tools array and the tool results to come
+        self.logger.info("agent_tools_ready", group=route.group, promoted=route.promoted, models=[e.name for e in chain.entries],
+                         tools=toolset.names, forced=picks or None, **ids)
+        return {"chain": chain, "first_choice": first_choice, "reserve_tokens": reserve}
+
+    async def _agent_tokens(self, loop: Any, messages: list[dict[str, Any]], params: dict, first_choice: Any, ctx: PipelineContext):
+        """The loop's text as a token stream. When it ends (or is cancelled) the context learns what really happened."""
+        try:
+            async for piece in loop.run(list(messages), params, first_choice):
+                yield piece
+        finally:
+            ctx.tools_used = list(loop.tools_used)
+            ctx.connector_action = loop.pending_action
+            route = params.get("_route") or {}
+            if route.get("model_id"):
+                ctx.answered_model = route["model_id"]
+            if route.get("provider") and route["provider"] != "primary":
+                ctx.selected_provider = route["provider"]
+            self.logger.info("agent_finished", steps=loop.steps, tools=loop.tools_used, stop=loop.stop_reason,
+                             action_pending=loop.pending_action is not None, conversation_id=ctx.conversation_id)
+
     def _group_chain(self, ctx: PipelineContext) -> Any | None:
         """The request-scoped chain for a billing grant, or None for legacy routing. A grant for a model group is never
         answered by the legacy chain: if group routing is not configured the request fails instead."""
@@ -392,7 +478,8 @@ class RequestPipeline:
         """The provider that will be tried FIRST. Other providers re-validate when they are tried (see ProviderChain)."""
         return self._provider_candidates()[0]
 
-    def _fit_to_first_fitting_provider(self, *, result: Any, ctx: PipelineContext, composed: Any, chain: Any = None) -> tuple:
+    def _fit_to_first_fitting_provider(self, *, result: Any, ctx: PipelineContext, composed: Any, chain: Any = None,
+                                       extra_reserve: int = 0) -> tuple:
         """Fits the prompt to the first provider in the chain; when even its mandatory content does not fit that
         provider's budget (a small free-tier cap), the next provider is tried instead of failing the request (the chain
         itself then skips the providers that were too small). Raises the overflow only when NO provider can take it."""
@@ -414,7 +501,7 @@ class RequestPipeline:
                     config=self.config, manager=self.context_window_manager, prompt_builder=self.prompt_builder,
                     result=result, ctx=ctx, composed=composed,
                     provider=provider_of(provider_name) if entry is not None else provider_name, model=target_model,
-                    max_output_tokens=max_tokens, logger=self.logger, **extra)
+                    max_output_tokens=max_tokens + extra_reserve, logger=self.logger, **extra)
             except ContextOverflowError as exc:
                 last = exc
                 self.logger.warning("context_overflow_trying_next_provider", provider=provider_name, model=target_model)

@@ -4,7 +4,7 @@ Implements LLD v2.0 Section 13.2.2 and Section 14.4.
 """
 
 import operator
-from typing import Annotated, Literal, TypedDict
+from typing import Annotated, Any, Literal, TypedDict
 
 from pydantic import BaseModel, Field
 
@@ -41,6 +41,9 @@ class DeepResearchGraphState(TypedDict):
     user_message: str
     context_bundle: ContextBundle
     conversation_history: list[Message]
+
+    # The request's RequestToolset (AGENT_TOOLS), or None: a node runs a tool through it when it lists the tool
+    toolset: Any
 
     # Research iterations
     queries_issued: Annotated[list[str], operator.add]

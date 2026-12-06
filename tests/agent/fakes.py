@@ -5,18 +5,25 @@ from collections.abc import Callable
 from typing import Any
 
 from app.agent.tool_call import Done, TextDelta, ToolCall, ToolOutcome, ToolSpec, Usage
+from app.providers.usage_hook import report_usage
 
 
 class ScriptedModel:
     """generate_with_tools plays turn N of `turns`; each turn is a list of events (TextDelta / ToolCall) or an Exception to raise.
     When the script runs out it answers "done". Everything the loop sent is recorded."""
 
-    def __init__(self, turns: list[Any], parallel: bool = True, name: str = "scripted", usage: Usage | None = None):
+    def __init__(self, turns: list[Any], parallel: bool = True, name: str = "scripted", usage: Usage | None = None,
+                 report: bool = False):
         self.turns = list(turns)
         self.parallel_tools = parallel
         self.name = name
+        self.provider_name = self.model_name = name
+        self.think_spec: Any = None
         self.usage = usage or Usage(100, 20)
+        self.report = report            # report each turn's usage to the request's collector, as a real adapter does
         self.requests: list[dict[str, Any]] = []
+        self.plain_requests: list[Any] = []
+        self.plain_text = ("plain ", "answer")
 
     async def generate_with_tools(self, messages, tools, tool_choice="auto", params=None):
         self.requests.append({"messages": [dict(m) for m in messages], "tools": [t.name for t in tools], "choice": tool_choice})
@@ -28,7 +35,16 @@ class ScriptedModel:
             if isinstance(event, Exception):
                 raise event
             yield event
+        if self.report:
+            report_usage(params, provider="anthropic", model=self.name, input_tokens=self.usage.input_tokens,
+                         output_tokens=self.usage.output_tokens)
         yield Done(self.usage, "tool_use" if calls else "end")
+
+    async def stream(self, messages, params=None):
+        """The plain (no tools) streaming call of a text answer, for requests that are answered without the loop."""
+        self.plain_requests.append(messages)
+        for piece in self.plain_text:
+            yield piece
 
     @property
     def choices(self) -> list[Any]:
@@ -49,6 +65,9 @@ class FakeToolset:
     @property
     def specs(self) -> list[ToolSpec]:
         return self._specs
+
+    def has(self, name: str) -> bool:
+        return name in self.handlers
 
     async def call(self, call: ToolCall) -> ToolOutcome:
         self.called.append(call)

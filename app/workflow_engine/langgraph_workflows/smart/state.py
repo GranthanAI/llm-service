@@ -58,5 +58,8 @@ class SmartGraphState(TypedDict):
     loop_iteration_count: int
     max_iterations: int
 
+    # The request's RequestToolset (AGENT_TOOLS), or None: a node runs a tool through it when it lists the tool
+    toolset: Any
+
     # Terminal output
     draft_response: str | None

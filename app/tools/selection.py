@@ -101,6 +101,21 @@ def filter_default_tools(selected: list[str] | None, registry: ToolRegistry | No
     return kept, dropped
 
 
+def select_from_toolset(selected: list[str] | None, toolset: Any, *, strict: bool) -> tuple[list[str], list[str]]:
+    """The tools the user picked, checked against THIS request's toolset (AGENT_TOOLS). The model fills in the arguments itself,
+    so a tool needs no 'runnable from the message' check, but it must be listed for this user and offered for manual selection.
+    strict (the user chose them on this message): an unknown, unselectable or too many names is an InvalidToolSelectionError;
+    not strict (saved defaults): they are dropped. Returns (kept, dropped)."""
+    names = normalize_selection(selected)
+    if strict and len(names) > MAX_SELECTED_TOOLS:
+        raise InvalidToolSelectionError(names[MAX_SELECTED_TOOLS:], f"at most {MAX_SELECTED_TOOLS} tools can be selected")
+    bad = [n for n in names if not (toolset.has(n) and getattr(toolset.spec(n), "user_selectable", False))]
+    if bad and strict:
+        raise InvalidToolSelectionError(bad, "unknown or disabled")
+    ok = [n for n in names if n not in bad]
+    return ok[:MAX_SELECTED_TOOLS], bad + ok[MAX_SELECTED_TOOLS:]
+
+
 def drop_calls_covered_by_mode(calls: list[ToolCall], mode: Any) -> list[ToolCall]:
     """A mode that always runs a capability (Web search mode runs web_search) must not have it run a
     second time because the same tool was also selected explicitly."""

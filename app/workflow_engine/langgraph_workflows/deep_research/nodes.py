@@ -11,6 +11,7 @@ import structlog
 
 from app.config.logging import get_logger
 from app.models.execution_plan import ToolCall
+from app.tools.bridge import run_tool_calls
 from app.tools.dispatcher import ToolDispatcher
 from app.utils.metrics import LANGGRAPH_LOOP_ITERATIONS, LANGGRAPH_NODE_DURATION
 from app.utils.tracing import get_tracer
@@ -43,7 +44,8 @@ def make_search_node(
                 query=query,
             )
 
-            results = await tool_dispatcher.dispatch(
+            results = await run_tool_calls(
+                state.get("toolset"), tool_dispatcher,
                 [
                     ToolCall(
                         tool_name="web_search",

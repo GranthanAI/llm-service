@@ -13,6 +13,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from groq import AsyncGroq
 
+from app.agent.budgets import AgentBudgets
 from app.api.dependencies import Container, init_container
 from app.api.internal.health import router as health_router
 from app.api.internal.metrics import router as metrics_router
@@ -36,6 +37,7 @@ from app.grpc.clients import (
     MemoryServiceClient,
     RetrievalServiceClient,
 )
+from app.pipeline.agent_runtime import AgentRuntime
 from app.pipeline.request_pipeline import RequestPipeline
 from app.producers.kafka_producer import KafkaPublisher
 from app.prompts import PromptBuilder, PromptLoader, PromptRegistry
@@ -57,6 +59,8 @@ from app.tools.connector_client import ConnectorClient
 from app.tools.connector_loop import ConnectorFollowUp, ExecuteAdapterAsComplete
 from app.tools.dispatcher import ToolDispatcher
 from app.tools.executor import ToolExecutor
+from app.tools.providers.connectors import ConnectorToolProvider
+from app.tools.providers.web_search import WebSearchToolProvider
 from app.tools.registry import ToolRegistry
 from app.tools.web_search import WebSearchTool
 from app.utils.circuit_breaker import (
@@ -449,6 +453,17 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             config.billing_service_url, group_chains.registry, group_chains._has_credentials, group_chains.can_serve)
         container.catalog_checker.start()
 
+    # Agent tools (AGENT_TOOLS): the answering model gets web search and the user's connected apps natively and runs the loop. Needs the
+    # model registry (tool_order); off = the old path (analyzer plans tools) stays in charge.
+    agent_runtime = None
+    if config.agent_tools and group_chains is not None:
+        tool_providers: list[Any] = [WebSearchToolProvider(web_search_tool, ToolExecutor(), enabled=config.enable_web_search)]
+        if config.enable_connectors:
+            tool_providers.append(ConnectorToolProvider(cast(Any, container.connector_client)))
+        agent_runtime = AgentRuntime(tool_providers, group_chains, prompt_repository, AgentBudgets.from_settings(config))
+        log.info("Agent tools enabled", providers=[type(p).__name__ for p in tool_providers])
+    container.agent_runtime = agent_runtime
+
     # 12. Initialize Kafka Consumer
     request_pipeline = RequestPipeline(
         context_collector=container.context_collector,
@@ -465,6 +480,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         group_chains=group_chains,
         connector_toolset=connector_toolset,
         connector_followup=connector_followup,
+        agent_runtime=agent_runtime,
     )
     container.request_pipeline = request_pipeline
     chat_consumer = ChatConsumer(pipeline=request_pipeline)
