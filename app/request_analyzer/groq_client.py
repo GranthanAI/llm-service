@@ -85,6 +85,13 @@ class GroqAnalysisClient:
 
         cap = max_tokens or self.max_tokens
         extra: dict[str, Any] = {"reasoning_effort": "low"} if supports_reasoning_effort(self.model) else {}
+        if supports_reasoning_effort(self.model):
+            # gpt-oss's chat template has built-in tool-calling behaviour: when the prompt text itself describes tool
+            # schemas and asks for a tool-call-shaped JSON object (as our planner and connector follow-up prompts do),
+            # the model can emit a native tool_calls message even though this request declares no "tools". Groq then
+            # rejects the response with 400 "Tool choice is none, but model called a tool". Disabling tool choice
+            # explicitly stops the model from taking that path regardless of what the prompt text looks like.
+            extra["tool_choice"] = "none"
         try:
             response = await self._client.chat.completions.create(
                 model=self.model,

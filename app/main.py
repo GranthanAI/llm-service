@@ -53,7 +53,7 @@ from app.request_analyzer.prompt_template import AnalysisPromptBuilder
 from app.services.streaming_service import StreamingEngine
 from app.tools.connector import ConnectorToolset
 from app.tools.connector_client import ConnectorClient
-from app.tools.connector_loop import ConnectorFollowUp
+from app.tools.connector_loop import ConnectorFollowUp, ExecuteAdapterAsComplete
 from app.tools.dispatcher import ToolDispatcher
 from app.tools.executor import ToolExecutor
 from app.tools.registry import ToolRegistry
@@ -303,6 +303,10 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     if config.gemini_api_key.get_secret_value():
         # Gemini also backs up request planning and search-query rewriting (after the Groq models).
         container.request_analyzer.fallback_adapters = [gemini_adapter]
+        if connector_followup is not None:
+            # Same fallback, same order, for the connector follow-up loop's decision calls: when every Groq model
+            # is rate-limited or rejects the prompt (gpt-oss's native tool-call quirk), Gemini still answers.
+            connector_followup.clients.append(ExecuteAdapterAsComplete(gemini_adapter, model=f"gemini:{config.gemini_model}"))
     groq_adapter = GroqAdapter(
         api_key=config.groq_api_key.get_secret_value(),
         model=config.groq_model,

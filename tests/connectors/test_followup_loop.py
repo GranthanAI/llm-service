@@ -5,7 +5,7 @@ import json
 from types import SimpleNamespace
 
 from app.models.tool import ToolResult
-from app.tools.connector_loop import ConnectorFollowUp
+from app.tools.connector_loop import ConnectorFollowUp, ExecuteAdapterAsComplete
 
 CTX = SimpleNamespace(user_message="what connectors does our connector-service use?", user_id="u", conversation_id="c", message_id="m", trace_id="t")
 
@@ -164,3 +164,33 @@ async def test_pipeline_without_a_follow_up_behaves_as_before() -> None:
     fake.ok(SEARCH["name"], "found")
     await Harness(fake, calls((SEARCH["name"], {"query": "roadmap"})), ["ok"]).run()
     assert len(fake.call_requests) == 1
+
+
+async def test_execute_adapter_as_complete_wraps_a_generation_response() -> None:
+    class FakeGeminiAdapter:
+        model_name = "gemini-3.5-flash-lite"
+
+        async def execute(self, messages):
+            return SimpleNamespace(content='{"done": true}', model="gemini-3.5-flash-lite")
+
+    wrapped = ExecuteAdapterAsComplete(FakeGeminiAdapter())
+    assert wrapped.model == "gemini-3.5-flash-lite"
+    assert await wrapped.complete(messages=[{"role": "user", "content": "hi"}]) == '{"done": true}'
+
+
+async def test_gemini_adapter_catches_the_loop_when_every_groq_model_fails() -> None:
+    groq_a = FakeClient(RuntimeError("429"))
+    groq_b = FakeClient(RuntimeError("tool_use_failed"))
+
+    class FakeGeminiAdapter:
+        async def execute(self, messages):
+            return SimpleNamespace(content=json.dumps({"done": False, "tools": [
+                {"tool_name": "github__get_file_contents", "params": {"owner": "GranthanAI", "repo": "r", "path": "config/catalog.yaml"}}]}))
+
+    gemini = ExecuteAdapterAsComplete(FakeGeminiAdapter(), model="gemini:flash")
+    disp = FakeDispatcher()
+    registry = SimpleNamespace(get_all_schemas=lambda: SCHEMAS)
+    fu = ConnectorFollowUp([groq_a, groq_b, gemini], registry, disp, max_rounds=2)
+    extra = await fu.run(CTX, FIRST)
+    assert [r.tool_name for r in extra] == ["github__get_file_contents"]
+    assert disp.batches == [[("github__get_file_contents", {"owner": "GranthanAI", "repo": "r", "path": "config/catalog.yaml"})]]
