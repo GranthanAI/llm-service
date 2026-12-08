@@ -38,6 +38,14 @@ class ToolChain:
         # Whether the model that served the latest turn may ask for several calls at once (the loop reads it per turn).
         self.parallel_tools: bool = bool(capable[0].adapter.parallel_tools)
 
+    def prefer(self, name: str) -> None:
+        """Starts the next turn at this model (the one the prompt was fitted to); the models before it become later fallbacks."""
+        for i, entry in enumerate(self.entries):
+            if entry.name == name:
+                self._sticky = i
+                self.parallel_tools = bool(entry.adapter.parallel_tools)
+                return
+
     async def generate_with_tools(
         self,
         messages: list[dict[str, Any]],

@@ -63,11 +63,11 @@ class AgentHarness:
     scenario needs). plan_mode: the mode the (fake) analyzer returns."""
 
     def __init__(self, adapters: dict, *, fake: FakeConnectorService | None = None, agent_tools: bool = True, plan_mode=UserMode.DEFAULT,
-                 connector_transport=None, web_enabled: bool = True, plain_tokens=("plain ", "answer"), wire_agent: bool = True):
+                 connector_transport=None, web_enabled: bool = True, plain_tokens=("plain ", "answer"), wire_agent: bool = True, groq_tpm_limit: int = 0):
         self.fake = fake or FakeConnectorService()
         self.adapters = adapters
         self.search = FakeSearch()
-        self.config = LLMServiceConfig(_env_file=None, agent_tools=agent_tools, enable_connectors=True, groq_tpm_limit=0)  # type: ignore[call-arg]
+        self.config = LLMServiceConfig(_env_file=None, agent_tools=agent_tools, enable_connectors=True, groq_tpm_limit=groq_tpm_limit)  # type: ignore[call-arg]
         manager = manager_double()
         manager.manage.side_effect = lambda composed, **kw: trimmed_prompt(messages=composed.messages, sections=composed.sections)
         registry = ModelRegistry.load(REGISTRY_FILE)

@@ -142,6 +142,18 @@ async def test_fallback_goes_along_the_tool_order_before_the_first_token_never_t
     assert h.stored == "from luna" and len(first.requests) == 1 and text_only.requests == []
 
 
+async def test_a_free_tier_groq_cap_too_small_for_the_tools_skips_that_model_and_starts_at_the_next_one():
+    """Regression: with GROQ_TPM_LIMIT=8000 the tools array plus the tool-result reserve leave Groq a negative input budget. That used to
+    fail the whole request ('effective input budget ... is -7331 tokens'); the model is skipped like any other too-small model."""
+    groq = ScriptedModel([[TextDelta("from groq")]], name="groq")
+    gemini = ScriptedModel([[TextDelta("from gemini")]], name="gemini")
+    adapters = {"openai/gpt-oss-120b": groq, "gemini-3.8-flash": gemini}
+    pinned = {**GRANT, "granted_model": "openai/gpt-oss-120b"}       # the user picked gpt-oss in the model picker: it goes first
+    h = await AgentHarness(adapters, fake=github_fake(), groq_tpm_limit=8000).run(event(QUESTION, billing=pinned))
+    assert h.errors == 0 and h.stored == "from gemini"
+    assert groq.requests == [] and gemini.requests[0]["tools"]
+
+
 async def test_the_fast_group_has_no_tool_model_so_the_answer_is_plain_and_says_so_when_apps_are_connected():
     plain = ScriptedModel([])
     h = await AgentHarness({"openai/gpt-oss-20b": plain}, fake=github_fake()).run(event(QUESTION, billing={"granted_group": "fast"}))

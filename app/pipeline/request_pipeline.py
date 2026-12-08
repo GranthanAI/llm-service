@@ -17,6 +17,7 @@ from app.config.settings import LLMServiceConfig, get_settings
 from app.context.collector import ContextCollector
 from app.context.merger import ContextMerger
 from app.context.schemas import ContextBundle, MemoryContext, Message, Role
+from app.context_window.budget_policy import ContextBudgetError
 from app.context_window.fit import fit_prompt
 from app.context_window.manager import ContextWindowManager
 from app.exceptions.analysis import ContextOverflowError
@@ -329,6 +330,8 @@ class RequestPipeline:
             provider_name, target_model, max_tokens, trimmed, fit = self._fit_to_first_fitting_provider(
                 result=result, ctx=ctx, composed=composed, chain=group_chain,
                 extra_reserve=agent_run["reserve_tokens"] if agent_run else 0)
+            if agent_run:
+                agent_run["chain"].prefer(provider_name)      # start at the model the prompt was fitted to; the others stay as fallbacks
             timing["context_tokens"] = fit.tokens_after
             timing["context_compaction"] = fit.compaction
             t = _lap("prompt_ms", t)
@@ -483,7 +486,7 @@ class RequestPipeline:
         """Fits the prompt to the first provider in the chain; when even its mandatory content does not fit that
         provider's budget (a small free-tier cap), the next provider is tried instead of failing the request (the chain
         itself then skips the providers that were too small). Raises the overflow only when NO provider can take it."""
-        last: ContextOverflowError | None = None
+        last: ContextOverflowError | ContextBudgetError | None = None
         if chain is not None:
             # Billing group chain: each model's registry window and the grant's context cap bound the budget.
             from app.context_window.budget_policy import provider_of
@@ -502,12 +505,14 @@ class RequestPipeline:
                     result=result, ctx=ctx, composed=composed,
                     provider=provider_of(provider_name) if entry is not None else provider_name, model=target_model,
                     max_output_tokens=max_tokens + extra_reserve, logger=self.logger, **extra)
-            except ContextOverflowError as exc:
+            except (ContextOverflowError, ContextBudgetError) as exc:     # too small for this model (e.g. a free-tier TPM cap)
                 last = exc
                 self.logger.warning("context_overflow_trying_next_provider", provider=provider_name, model=target_model)
                 continue
             return provider_name, target_model, max_tokens, trimmed, fit
         assert last is not None
+        if isinstance(last, ContextBudgetError):       # no model can take it: a controlled, user-visible error
+            raise ContextOverflowError(str(last)) from last
         raise last
 
     @staticmethod
