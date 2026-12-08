@@ -327,10 +327,14 @@ class RequestPipeline:
 
             # 6. Context Window Management (trim to model budget)
             group_chain = agent_run["chain"] if agent_run else self._group_chain(ctx)       # None = legacy chain (no billing grant)
+            net_entry = self.agent.safety_entry(ctx.billing) if agent_run and self.agent is not None else None
             provider_name, target_model, max_tokens, trimmed, fit = self._fit_to_first_fitting_provider(
                 result=result, ctx=ctx, composed=composed, chain=group_chain,
-                extra_reserve=agent_run["reserve_tokens"] if agent_run else 0)
-            if agent_run:
+                extra_reserve=agent_run["reserve_tokens"] if agent_run else 0,
+                extra_entries=[net_entry] if net_entry is not None else None)
+            # No tool model fits this request (e.g. a free-tier cap): the safety-net model answers without tools.
+            net_only = bool(agent_run) and provider_name not in {e.name for e in agent_run["chain"].entries}     # type: ignore[index]
+            if agent_run and not net_only:
                 agent_run["chain"].prefer(provider_name)      # start at the model the prompt was fitted to; the others stay as fallbacks
             timing["context_tokens"] = fit.tokens_after
             timing["context_compaction"] = fit.compaction
@@ -349,7 +353,7 @@ class RequestPipeline:
             if agent_run is not None:
                 # The answering model runs the loop: tools, results, more tools, until it writes the answer. The approval fence
                 # of a write is appended by the service once the loop has ended.
-                loop = self.agent.new_loop(agent_run["chain"], ctx.toolset)       # type: ignore[union-attr]  # agent_run implies self.agent
+                loop = self.agent.new_loop(agent_run["chain"], ctx.toolset, ctx.billing, only_last_resort=net_only)   # type: ignore[union-attr]  # agent_run implies self.agent
                 token_iter = self._track_route(
                     self._agent_tokens(loop, trimmed.messages, params, agent_run["first_choice"], ctx), params, ctx)
                 token_iter = guard_action_fence(token_iter, lambda: ctx.connector_action)
@@ -482,7 +486,7 @@ class RequestPipeline:
         return self._provider_candidates()[0]
 
     def _fit_to_first_fitting_provider(self, *, result: Any, ctx: PipelineContext, composed: Any, chain: Any = None,
-                                       extra_reserve: int = 0) -> tuple:
+                                       extra_reserve: int = 0, extra_entries: list | None = None) -> tuple:
         """Fits the prompt to the first provider in the chain; when even its mandatory content does not fit that
         provider's budget (a small free-tier cap), the next provider is tried instead of failing the request (the chain
         itself then skips the providers that were too small). Raises the overflow only when NO provider can take it."""
@@ -493,6 +497,9 @@ class RequestPipeline:
             from app.context_window.fit import group_limits
             candidates = [(e.name, e.spec.provider_model, think_output_tokens(e.spec) if ctx.think else e.spec.max_output_tokens, e)
                           for e in chain.entries]
+            known = {c[0] for c in candidates}
+            candidates += [(e.name, e.spec.provider_model, think_output_tokens(e.spec) if ctx.think else e.spec.max_output_tokens, e)
+                           for e in (extra_entries or []) if e.name not in known]       # the last resort comes after the whole chain
         else:
             candidates = [(n, m, t, None) for n, m, t in self._provider_candidates()]
         for provider_name, target_model, max_tokens, entry in candidates:

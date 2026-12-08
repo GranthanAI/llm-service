@@ -6,6 +6,7 @@ from typing import Any
 
 from app.agent.apps import connected_apps_block
 from app.agent.budgets import AgentBudgets
+from app.agent.last_resort import SafetyNetAnswer
 from app.agent.loop import AgentLoop
 from app.models.billing import BillingGrant
 from app.models.pipeline_context import PipelineContext
@@ -35,5 +36,17 @@ class AgentRuntime:
     def connected_apps(self, toolset: RequestToolset) -> str:
         return connected_apps_block(toolset.specs, self.prompts)
 
-    def new_loop(self, chain: ToolChain, toolset: RequestToolset) -> AgentLoop:
-        return AgentLoop(chain, toolset, self.prompts, self.budgets)
+    def safety_entry(self, grant: BillingGrant | None) -> Any:
+        """The safety-net model as a chain entry (None when it is not configured or not usable here)."""
+        build = getattr(self.group_chains, "safety_entry", None)
+        return build(grant) if build is not None else None
+
+    def safety_net(self, grant: BillingGrant | None) -> SafetyNetAnswer | None:
+        build = getattr(self.group_chains, "build_safety_net", None)
+        chain = build(grant) if build is not None else None
+        return SafetyNetAnswer(chain, self.prompts) if chain is not None else None
+
+    def new_loop(self, chain: ToolChain, toolset: RequestToolset, grant: BillingGrant | None = None,
+                 only_last_resort: bool = False) -> AgentLoop:
+        return AgentLoop(chain, toolset, self.prompts, self.budgets, last_resort=self.safety_net(grant),
+                         only_last_resort=only_last_resort)

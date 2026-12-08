@@ -154,6 +154,47 @@ async def test_a_free_tier_groq_cap_too_small_for_the_tools_skips_that_model_and
     assert groq.requests == [] and gemini.requests[0]["tools"]
 
 
+NET = "gemini-3.1-flash-lite"       # config/models.yaml safety_net: the Free plan's model, the last resort whatever the plan
+
+
+async def test_every_tool_model_failing_after_a_search_is_finished_by_the_safety_net_model_without_tools():
+    from app.exceptions.provider import ProviderError
+    fake = github_fake()
+    fake.ok("github__search_repositories", "GranthanAI/connector-service-mcp")
+    down = ScriptedModel([[ToolCall("c1", "github__search_repositories", {"query": "connector-service"})],
+                          ProviderError("503", provider="gemini")], name="tool-model")
+    net = ScriptedModel([], name="net")
+    net.plain_text = ("Here is what I found.",)
+    h = await AgentHarness({SMART_MODEL: down, NET: net}, fake=fake).run(event(QUESTION, billing=GRANT))
+    assert h.errors == 0 and "Here is what I found." in h.stored
+    assert h.stored.rstrip().endswith("Sources: GitHub (GranthanAI/connector-service-mcp)") or "Sources:" in h.stored
+    assert len(net.plain_requests) == 1 and not any(m["role"] == "tool" for m in net.plain_requests[0])
+    assert any("GranthanAI/connector-service-mcp" in m["content"] for m in net.plain_requests[0] if m["role"] == "user")
+
+
+async def test_when_no_tool_model_fits_the_budget_the_safety_net_answers_without_tools():
+    groq = ScriptedModel([[TextDelta("from groq")]], name="groq")
+    net = ScriptedModel([], name="net")
+    pinned = {**GRANT, "granted_model": "openai/gpt-oss-120b"}
+    h = await AgentHarness({"openai/gpt-oss-120b": groq, NET: net}, fake=github_fake(), groq_tpm_limit=8000).run(
+        event(QUESTION, billing=pinned))
+    assert h.errors == 0 and h.stored == "plain answer"
+    assert groq.requests == [] and len(net.plain_requests) == 1 and h.ctx.tools_used == []
+
+
+async def test_a_plain_chain_ends_with_the_safety_net_whatever_the_group():
+    class Down:
+        async def stream(self, messages, params=None):
+            from app.exceptions.provider import ProviderError
+            raise ProviderError("down", provider="groq")
+            yield ""            # pragma: no cover  (makes this an async generator)
+
+    net = ScriptedModel([], name="net")
+    h = await AgentHarness({"openai/gpt-oss-20b": Down(), NET: net}, fake=github_fake()).run(
+        event("hi there", billing={"granted_group": "fast"}))
+    assert h.errors == 0 and h.stored == "plain answer" and len(net.plain_requests) == 1
+
+
 async def test_the_fast_group_has_no_tool_model_so_the_answer_is_plain_and_says_so_when_apps_are_connected():
     plain = ScriptedModel([])
     h = await AgentHarness({"openai/gpt-oss-20b": plain}, fake=github_fake()).run(event(QUESTION, billing={"granted_group": "fast"}))

@@ -93,6 +93,9 @@ class GroupChainBuilder:
             # the order and the fallbacks are unchanged). Never leaves the granted group; none capable = answer normally.
             capable = [e for e in entries if e.spec.think.kind != "none"]
             entries = capable + [e for e in entries if e.spec.think.kind == "none"]
+        net = self.safety_entry(grant)
+        if net is not None and all(e.name != net.name for e in entries):
+            entries.append(net)               # the last resort, whatever the plan or group
         if not entries:
             raise AllProvidersFailedError(
                 f"No model of the granted group {grant.granted_group!r} is available (disabled, no credentials or no adapter)"
@@ -102,6 +105,25 @@ class GroupChainBuilder:
             idle_timeout_s=self.config.generation_idle_timeout_ms / 1000.0 or None,
             fitter=build_group_fitter(self.config, self.manager, logger),
         )
+
+    def safety_entry(self, grant: BillingGrant | None = None) -> ChainEntry | None:
+        """The registry's safety_net model as a chain entry (None: not configured, disabled, no credentials or no adapter)."""
+        spec = self.registry.safety_net_spec(self._has_credentials)
+        adapter = self._adapter(spec) if spec is not None else None
+        if spec is None or adapter is None:
+            return None
+        name = f"{ENTRY_PREFIX[spec.provider]}:{spec.provider_model}"
+        return ChainEntry(name=name, adapter=adapter, breaker=self._breaker_factory(name) if self._breaker_factory else None,
+                          first_token_timeout_s=self._first_token_timeout(spec), spec=spec,
+                          input_cap=grant.max_context_tokens if grant is not None else None)
+
+    def build_safety_net(self, grant: BillingGrant | None = None) -> ProviderChain | None:
+        """A chain of the safety-net model alone: it finishes an answer whose tool models all failed (no tools)."""
+        entry = self.safety_entry(grant)
+        if entry is None:
+            return None
+        return ProviderChain([entry], idle_timeout_s=self.config.generation_idle_timeout_ms / 1000.0 or None,
+                             fitter=build_group_fitter(self.config, self.manager, logger))
 
     def build_tools(self, grant: BillingGrant | None) -> tuple[ToolChain | None, ToolRoute]:
         """The chain for a request WITH tools: the group's tool_order (see ModelRegistry.tool_route). None when no model may

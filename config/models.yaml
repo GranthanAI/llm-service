@@ -52,6 +52,10 @@ models:
   gpt-6-astra:
     {provider: openai, provider_model: gpt-6-astra, group: ultra, context_window: 922000, max_output_tokens: 8192, enabled: false, tools: native, parallel_tools: true, think: {kind: effort, think: high}}  # not offered: Ultra is claude-opus-5-5 only
 
+# The last resort: every answer chain ends with this model, whatever the plan or group (a downgrade, never an upgrade), and an
+# answer whose tool models all failed is finished by it WITHOUT tools from what the turn already gathered. It is the Free plan's model.
+safety_net: gemini-3.1-flash-lite
+
 # Auto order inside each group (speed first, then cost).
 group_order:
   fast:  [openai/gpt-oss-20b, gemini-3.1-flash-lite, gemini-2.5-flash-lite]

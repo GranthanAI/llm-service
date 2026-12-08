@@ -128,8 +128,10 @@ def _think_spec(model_id: str, raw: object) -> ThinkSpec:
 
 class ModelRegistry:
     def __init__(self, models: dict[str, ModelSpec], group_order: dict[str, list[str]] | None = None,
-                 tool_order: dict[str, list[str]] | None = None):
+                 tool_order: dict[str, list[str]] | None = None, safety_net: str | None = None):
         self.models = models
+        # The model every chain ends with, whatever the plan or group (a failed answer falls back to it as a last resort).
+        self.safety_net = safety_net
         if group_order is None:  # the defaults, restricted to the models this registry actually has
             group_order = {g: [i for i in ids if i in models and models[i].group == g]
                            for g, ids in DEFAULT_GROUP_ORDER.items()}
@@ -174,9 +176,13 @@ class ModelRegistry:
             models[spec.id] = spec
         order = raw.get("group_order")
         tool_order = raw.get("tool_order")
-        return cls(models, order if isinstance(order, dict) else None, tool_order if isinstance(tool_order, dict) else None)
+        safety_net = raw.get("safety_net")
+        return cls(models, order if isinstance(order, dict) else None, tool_order if isinstance(tool_order, dict) else None,
+                   str(safety_net) if safety_net else None)
 
     def _validate(self) -> None:
+        if self.safety_net and self.safety_net not in self.models:
+            raise RegistryError(f"safety_net names {self.safety_net!r}, which is not in `models`")
         seen_provider_models: set[tuple[str, str]] = set()
         for spec in self.models.values():
             if spec.provider not in PROVIDERS:
@@ -222,6 +228,11 @@ class ModelRegistry:
         ordered = [self.models[i] for i in self.group_order.get(group, []) if i in self.models]
         rest = [m for m in self.models.values() if m.group == group and m not in ordered]
         return ordered + rest
+
+    def safety_net_spec(self, has_credentials: Callable[[str], bool]) -> ModelSpec | None:
+        """The last-resort model, or None when none is configured or it cannot be used right now (disabled, no credentials)."""
+        spec = self.models.get(self.safety_net) if self.safety_net else None
+        return spec if spec is not None and self._usable(spec, has_credentials) else None
 
     def _usable(self, spec: ModelSpec, has_credentials: Callable[[str], bool]) -> bool:
         if spec.id in UNPRICED_MODELS or spec.provider_model in UNPRICED_MODELS:

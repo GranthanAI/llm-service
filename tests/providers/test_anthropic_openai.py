@@ -259,5 +259,6 @@ def test_missing_keys_skip_the_provider_models_in_group_routing():
     assert all(isinstance(e.adapter, (AnthropicAdapter, OpenAIAdapter)) or e.spec.provider == "groq" for e in chain.entries)
     cfg = LLMServiceConfig(anthropic_api_key="a", openai_api_key="o", groq_api_key="g", gemini_api_key="m")
     best = build_group_chains(cfg, MagicMock(), MagicMock()).build(BillingGrant(granted_group="best"))
-    assert [e.spec.id for e in best.entries] == ["claude-sonnet-5-5", "gpt-6.1-sol"]
+    # every chain ends with the safety-net model (the Free plan's), whatever the group; without its key (first case) it is left out
+    assert [e.spec.id for e in best.entries] == ["claude-sonnet-5-5", "gpt-6.1-sol", "gemini-3.1-flash-lite"]
     assert isinstance(best.entries[0].adapter, AnthropicAdapter) and isinstance(best.entries[1].adapter, OpenAIAdapter)

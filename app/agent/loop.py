@@ -23,6 +23,7 @@ from typing import Any, Protocol
 import structlog
 
 from app.agent.budgets import AgentBudgets, BudgetTracker
+from app.agent.last_resort import LastResort
 from app.agent.sources import build_source_line
 from app.agent.tool_call import (
     Done,
@@ -37,6 +38,7 @@ from app.agent.tool_call import (
 )
 from app.agent.untrusted import wrap_outcome
 from app.config.logging import get_logger
+from app.exceptions.provider import AllProvidersFailedError
 from app.prompts.repository import PromptRepository
 
 
@@ -58,6 +60,8 @@ class AgentLoop:
         budgets: AgentBudgets | None = None,
         logger: structlog.stdlib.BoundLogger | None = None,
         clock: Callable[[], float] = time.monotonic,
+        last_resort: LastResort | None = None,
+        only_last_resort: bool = False,
     ):
         self.model = model
         self.toolset = toolset
@@ -65,6 +69,9 @@ class AgentLoop:
         self.budgets = budgets or AgentBudgets()
         self.logger = logger or get_logger("agent_loop")
         self._clock = clock
+        # When every tool-capable model fails (or none fits its budget) this model finishes the answer without tools.
+        self.last_resort = last_resort
+        self.only_last_resort = only_last_resort
         # what happened, for the pipeline (read after run() has finished)
         self.tools_used: list[str] = []
         self.outcomes: list[ToolOutcome] = []
@@ -82,6 +89,12 @@ class AgentLoop:
         tracker = BudgetTracker(self.budgets, self._clock)
         seen_calls: set[str] = set()
         wrote_text = False
+        if self.only_last_resort and self.last_resort is not None:      # no tool model fits this request: answer without tools
+            self.stop_reason = "last_resort"
+            self.logger.warning("agent_last_resort", step=0, reason="no tool model fits the request")
+            async for piece in self.last_resort.answer(convo, params):
+                yield piece
+            return
         while True:
             reason = tracker.exhausted()
             final = reason is not None or self.pending_action is not None
@@ -91,6 +104,7 @@ class AgentLoop:
             text_parts: list[str] = []
             calls: list[ToolCall] = []
             stream = self.model.generate_with_tools(convo, specs, choice, params)
+            failed: AllProvidersFailedError | None = None
             try:
                 async for event in stream:
                     if isinstance(event, TextDelta):
@@ -104,10 +118,24 @@ class AgentLoop:
                         calls.append(event)
                     elif isinstance(event, Done):
                         self.logger.debug("agent_step_done", stop=event.stop)
+            except AllProvidersFailedError as exc:
+                if text_parts or calls or self.last_resort is None:
+                    raise                      # nothing to fall back to, or the turn had already started
+                failed = exc
             finally:
                 aclose = getattr(stream, "aclose", None)
                 if aclose is not None:
                     await aclose()
+            if failed is not None:
+                self.stop_reason = "last_resort"
+                self.logger.warning("agent_last_resort", step=tracker.steps + 1, reason=str(failed)[:300])
+                if wrote_text:
+                    yield "\n\n"
+                async for piece in self.last_resort.answer(convo, params):      # type: ignore[union-attr]  # failed implies last_resort
+                    wrote_text = True
+                    yield piece
+                self.steps = tracker.steps + 1
+                break
             wrote_text = wrote_text or bool(text_parts)
             tracker.steps += 1
             self.steps = tracker.steps

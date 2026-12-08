@@ -267,6 +267,7 @@ The answering model gets the tools itself (AGENT_TOOLS): its system block and th
 | `agent.refused_duplicate` | `agent/refused_duplicate.md` | none | same; tool result for a call identical to an earlier one |
 | `agent.refused_limit` | `agent/refused_limit.md` | none | same; tool result for a call over the tool-call budget |
 | `agent.system` | `agent/system.md` | none | prompts/builder.py (_format_system) when the answering model has tools: when to use them, how to treat results |
+| `agent.last_resort` | `agent/last_resort.md` | none | agent/last_resort.py when every tool model failed and the safety-net model finishes the answer without tools |
 | `agent.tools_unavailable` | `agent/tools_unavailable.md` | none | prompts/builder.py (_format_system) when the user has tools but the chosen model or plan cannot use them |
 
 
