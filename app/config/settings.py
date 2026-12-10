@@ -142,8 +142,9 @@ class LLMServiceConfig(BaseSettings):
 
     # Agent tools (R2): the ANSWERING model gets the tools natively, calls them, reads the results and continues until it writes the
     # answer (app/agent/loop.py). Off = the old path (the analyzer plans tools, a follow-up loop adds more, the answer model has none).
-    # Unset: on in development / test / staging, off in production until the owner turns it on (AGENT_TOOLS=true).
-    agent_tools: bool | None = None
+    # Lean mode: OFF in every environment until paid API keys are available (set AGENT_TOOLS=true to switch it on; no code change).
+    # Off = no agent loop, no tool_order (no Haiku / OpenAI tool turns): requests use the group's normal model order.
+    agent_tools: bool = False
     agent_max_steps: int = Field(default=6, ge=1, le=20)             # model turns that may ask for tools
     agent_max_tool_calls: int = Field(default=8, ge=1, le=50)        # tool calls in one answer
     agent_wall_time_s: float = Field(default=45.0, ge=5.0, le=300.0)  # then one last call without tools answers with what it has
@@ -379,13 +380,6 @@ class LLMServiceConfig(BaseSettings):
         if not 0.0 <= v < 0.5:
             raise ValueError("context_token_safety_margin must be in [0, 0.5)")
         return v
-
-    @model_validator(mode="after")
-    def _agent_tools_default(self):
-        """AGENT_TOOLS unset: on everywhere except production."""
-        if self.agent_tools is None:
-            self.agent_tools = self.environment != "production"
-        return self
 
     @model_validator(mode="after")
     def _connectors_are_safe_in_production(self):
