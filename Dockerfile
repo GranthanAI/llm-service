@@ -1,29 +1,29 @@
-FROM ghcr.io/astral-sh/uv:0.5.20 AS uv_bin
+# --- Build stage: the locked, non-dev dependencies ---
+FROM python:3.12-slim-bookworm AS builder
+WORKDIR /build
+COPY pyproject.toml uv.lock ./
+RUN pip install --no-cache-dir uv \
+    && UV_PROJECT_ENVIRONMENT=/opt/venv UV_COMPILE_BYTECODE=1 uv sync --frozen --no-dev --no-install-project
+
+# --- Runtime stage ---
 FROM python:3.12-slim-bookworm
 
 ARG GIT_SHA=""
 ENV SENTRY_RELEASE=${GIT_SHA} \
     PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
-    UV_SYSTEM_PYTHON=1 \
-    PATH="/root/.local/bin:$PATH"
+    PYTHONPATH=/app \
+    PATH="/opt/venv/bin:$PATH"
 
 WORKDIR /app
 
-# Install uv binary from official image
-COPY --from=uv_bin /uv /uvx /bin/
-
-# Install system dependencies
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    curl \
-    build-essential \
+RUN apt-get update && apt-get install -y --no-install-recommends curl \
     && rm -rf /var/lib/apt/lists/*
 
-# Copy dependency specifications
-COPY pyproject.toml README.md ./
+# Not root. The only runtime writes are under /tmp (MANIM_MEDIA_DIR, tiktoken cache).
+RUN useradd --system --uid 10001 --create-home app
 
-# Install python dependencies with uv
-RUN uv pip install --system -e ".[dev]"
+COPY --from=builder /opt/venv /opt/venv
 
 # Copy application source code
 COPY app/ ./app/
@@ -32,6 +32,8 @@ COPY prompts/ ./prompts/
 COPY config/ ./config/
 COPY scripts/ ./scripts/
 COPY docs/ ./docs/
+
+USER app
 
 EXPOSE 8000 9090
 
