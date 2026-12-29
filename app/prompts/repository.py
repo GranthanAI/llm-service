@@ -303,6 +303,7 @@ REQUIRED_PROMPT_IDS: tuple[str, ...] = (
     "modes.ask_files", "modes.code", "modes.deep_research", "modes.default", "modes.smart", "modes.tutor",
     "modes.web_search",
     "retrieval.query_rewrite_system", "retrieval.rewrite_user", "retrieval.section_header",
+    "retrieval.partial_document", "retrieval.passages_only",
     "retrieval.weak_coverage_none", "retrieval.weak_coverage_weak", "retrieval.web_query_rewrite_system",
     "sections.anchors_header", "sections.compaction_note_header", "sections.custom_mode_intro",
     "sections.history_header", "sections.inherited_header", "sections.long_term_memory_header",

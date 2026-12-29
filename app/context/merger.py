@@ -37,7 +37,10 @@ class ContextMerger:
 
         # Process and deduplicate retrieval document chunks
         sanitized_retrieval: RetrievalContext | None = None
-        if retrieval and retrieval.chunks:
+        if retrieval and retrieval.chunks and (retrieval.full_text or retrieval.choice == "partial"):
+            # Document text: keep it in document order and whole (a repeated paragraph is part of the document).
+            sanitized_retrieval = retrieval.model_copy(update={"total_chunks": len(retrieval.chunks)})
+        elif retrieval and retrieval.chunks:
             deduped_chunks = self._deduplicate_chunks(retrieval.chunks, graph)
             ranked_chunks = self._rank_chunks(deduped_chunks)
             # model_copy keeps the retrieval status/counts the Retrieval Service reported.

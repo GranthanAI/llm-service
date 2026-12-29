@@ -172,6 +172,11 @@ USAGE_ESTIMATED_TOTAL = Counter(
     ["provider", "model"],
 )
 
+RETRIEVAL_CONTEXT_CHOICE_TOTAL = Counter(
+    "llm_retrieval_context_choice_total",
+    "Requests with attached documents, by how their text was chosen",
+    ["choice"],  # small | whole_document | partial | retrieval
+)
 FOLLOWUPS_TOTAL = Counter(
     "followups_total",
     "Follow-up suggestion attempts by outcome",

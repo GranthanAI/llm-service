@@ -145,6 +145,12 @@ class RetrievalContext(BaseModel):
     full_text: bool = False
     truncated: bool = False
     total_tokens: int = 0
+    # How the chunks were chosen: small | whole_document (all the text) | partial (opening + search) | retrieval (search only).
+    choice: str = ""
+    # The message asked for something about the whole document (summarise, translate, ...).
+    whole_document_task: bool = False
+    # choice == partial: how much of the document is included, as words for the model ("about 12%").
+    included_share: str = ""
 
 
 class ContextBundle(BaseModel):

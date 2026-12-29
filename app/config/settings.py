@@ -185,7 +185,8 @@ class LLMServiceConfig(BaseSettings):
     retrieval_previous_chunks_enabled: bool = True                   # send last turn's chunk ids as previous_chunk_ids
     retrieval_previous_chunks_ttl_s: int = Field(default=3600, ge=1)
     retrieval_full_text_enabled: bool = False                        # small attachments go in full (needs retrieval GetDocumentChunks)
-    retrieval_full_text_share: float = Field(default=0.25, gt=0, le=1)  # of the input budget
+    retrieval_full_text_share: float = Field(default=0.25, gt=0, le=1)  # of the input budget (never above the plan / model)
+    retrieval_full_text_always_tokens: int = Field(default=3000, ge=0)  # all attachments together this small: always in full
     retrieval_input_budget_tokens: int = Field(default=0, ge=0)      # 0 = derive from PROMPT_TOKEN_BUDGET / CONTEXT_BUDGET_DEFAULT_TOKENS
     retrieval_coverage_prompt_enabled: bool = True                   # render WEAK/NONE coverage + document-over-pinned-facts rule
     log_query_text: bool = False                                     # OFF: only a hash of the query is logged

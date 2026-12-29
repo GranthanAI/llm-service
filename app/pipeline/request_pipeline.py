@@ -15,10 +15,11 @@ import structlog
 from app.config.logging import get_logger
 from app.config.settings import LLMServiceConfig, get_settings
 from app.context.collector import ContextCollector
+from app.context.full_text import is_whole_document_task
 from app.context.merger import ContextMerger
 from app.context.schemas import ContextBundle, MemoryContext, Message, Role
-from app.context_window.budget_policy import ContextBudgetError
-from app.context_window.fit import fit_prompt
+from app.context_window.budget_policy import ContextBudgetError, provider_of, resolve_context_budget
+from app.context_window.fit import fit_prompt, group_limits
 from app.context_window.manager import ContextWindowManager
 from app.exceptions.analysis import ContextOverflowError
 from app.exceptions.user_facing import DocumentContextUnavailableError, InvalidModeError
@@ -28,6 +29,7 @@ from app.models.request import ChatMessageCreatedEvent
 from app.pipeline.agent_runtime import AgentRuntime
 from app.producers.kafka_producer import KafkaPublisher
 from app.prompts.builder import PromptBuilder
+from app.prompts.repository import render_prompt
 from app.providers.registry import think_output_tokens
 from app.providers.router import GenerationRouter
 from app.request_analyzer.analyzer import RequestAnalyzer
@@ -84,6 +86,8 @@ class RequestPipeline:
         agent_runtime: AgentRuntime | None = None,
     ):
         self.context_collector = context_collector
+        # The collector runs before a model is chosen: it sizes document text for the smallest one that may answer.
+        context_collector.model_input_limit = self.smallest_input_budget
         self.request_analyzer = request_analyzer
         self.workflow_engine = workflow_engine
         self.prompt_builder = prompt_builder
@@ -123,6 +127,33 @@ class RequestPipeline:
     def agent_mode(self) -> bool:
         """AGENT_TOOLS on AND the agent runtime wired: the answering model has the tools; the analyzer plans none."""
         return bool(self.config.agent_tools) and self.agent is not None
+
+    def smallest_input_budget(self, ctx: PipelineContext) -> int | None:
+        """Input tokens (answer already reserved) of the most limited model in this request's chains; None if unknown.
+        A model that cannot take any request is skipped here as it is when the prompt is fitted."""
+        chain = self._group_chain(ctx)
+        candidates: list[tuple[str, str, int, Any, int | None]] = []
+        if chain is not None:
+            entries = list(chain.entries)
+            if self.agent_mode and self.agent is not None:
+                tools, _ = self.agent.tool_chain(ctx.billing)
+                entries += list(tools.entries) if tools is not None else []
+            for e in entries:
+                max_out = think_output_tokens(e.spec) if ctx.think else e.spec.max_output_tokens
+                candidates.append((provider_of(e.name), e.spec.provider_model, max_out, group_limits(e.spec), e.input_cap))
+        else:
+            for provider, model, max_out in self._provider_candidates():
+                limits, _ = self.context_window_manager.resolve_limits(model)
+                candidates.append((provider, model, max_out, limits, None))
+        budgets: list[int] = []
+        for provider, model, max_out, limits, input_cap in candidates:
+            try:
+                budgets.append(resolve_context_budget(
+                    self.config, provider, model, limits, window_assumed=limits is None,
+                    requested_output_tokens=max_out, input_cap=input_cap).input_budget)
+            except ContextBudgetError:
+                continue
+        return min(budgets) if budgets else None
 
     async def run(self, event: ChatMessageCreatedEvent) -> None:
         """One request = one usage collector (a ContextVar, so shared adapters report into the right request)."""
@@ -250,6 +281,13 @@ class RequestPipeline:
             if agent_mode:
                 plan.tools = []          # the answering model chooses its tools; a plan never carries any
             plan = apply_requested_mode(plan, requested_mode, self.config)
+            # "Summarise / translate this" (or a paste sent with no words of the user's own): whatever the document says,
+            # it cannot start a tool or a connected app. An explicit tool pick or tool mode is the user's own wish.
+            document_only = self._is_document_only_turn(ctx, requested_mode)
+            if document_only:
+                plan.tools = []
+                if requested_mode is None:
+                    plan.mode, plan.max_iterations = UserMode.ASK_FILES, 1
             # Web search mode already runs the search: do not run it again for an explicit tool pick.
             selected_calls = drop_calls_covered_by_mode(selected_calls, plan.mode)
             ctx.plan = plan
@@ -259,7 +297,7 @@ class RequestPipeline:
 
             # 3b. Agent tools: this request's toolset, the tool-capable model chain, and the user's picks as the first tool_choice.
             agent_run: dict[str, Any] | None = None
-            if agent_mode and not fast:
+            if agent_mode and not fast and not document_only:
                 agent_run = await self._prepare_agent(ctx, event, plan, ids)
 
             # 4. Workflow Dispatch (Mode Handler or LangGraph)
@@ -304,7 +342,7 @@ class RequestPipeline:
                     tools=[c.tool_name for c in selected_calls],
                     succeeded=[r.tool_name for r in forced if r.success],
                 )
-            if self.connector_followup is not None and ctx.connector_state is not None:
+            if self.connector_followup is not None and ctx.connector_state is not None and not document_only:
                 with usage_purpose("request_analysis"):
                     result.tool_outputs.extend(await self.connector_followup.run(ctx, result.tool_outputs))
             if ctx.connector_state is not None:
@@ -336,6 +374,15 @@ class RequestPipeline:
             net_only = bool(agent_run) and provider_name not in {e.name for e in agent_run["chain"].entries}     # type: ignore[index]
             if agent_run and not net_only:
                 agent_run["chain"].prefer(provider_name)      # start at the model the prompt was fitted to; the others stay as fallbacks
+            retrieval = ctx.context_bundle.retrieval if ctx.context_bundle else None
+            if retrieval is not None and retrieval.full_text and "retrieval" in fit.trimmed_sections:
+                # The text sent as "the whole document" was cut to fit after all: the model must be told, then fit again.
+                ctx.document_notice = " ".join(filter(None, [ctx.document_notice, render_prompt("retrieval.passages_only")]))
+                composed = self.prompt_builder.build(result, ctx)
+                provider_name, target_model, max_tokens, trimmed, fit = self._fit_to_first_fitting_provider(
+                    result=result, ctx=ctx, composed=composed, chain=group_chain,
+                    extra_reserve=agent_run["reserve_tokens"] if agent_run else 0,
+                    extra_entries=[net_entry] if net_entry is not None else None)
             timing["context_tokens"] = fit.tokens_after
             timing["context_compaction"] = fit.compaction
             t = _lap("prompt_ms", t)
@@ -600,6 +647,15 @@ class RequestPipeline:
             memory_degraded=bool(bundle.degraded),
         )
 
+    def _is_document_only_turn(self, ctx: PipelineContext, requested_mode: UserMode | None) -> bool:
+        """The message is only a task on the attached documents, and the user asked for no tool and no tool mode."""
+        if not ctx.file_ids or ctx.selected_tools:
+            return False
+        if requested_mode in (UserMode.WEB_SEARCH, UserMode.SMART, UserMode.DEEP_RESEARCH):
+            return False
+        has_history = any(role == "assistant" for role, _ in [*ctx.inherited_history, *ctx.event_history])
+        return is_whole_document_task(ctx.user_message, has_history)
+
     def _enforce_document_context(self, ctx: PipelineContext) -> None:
         """Attached documents must actually be searched.
 
@@ -618,6 +674,14 @@ class RequestPipeline:
         if retrieval.status in ("ACCESS_DENIED", "NOT_INDEXED", "INDEXING", "INDEXING_FAILED", "UNAVAILABLE", "TIMEOUT"):
             raise DocumentContextUnavailableError(retrieval.status, retrieval.status_detail)
         notes = []
+        if retrieval.choice == "partial":
+            notes.append(render_prompt("retrieval.partial_document", share=retrieval.included_share))
+        elif retrieval.whole_document_task and retrieval.choice == "retrieval" and retrieval.chunks:
+            notes.append(render_prompt("retrieval.passages_only"))
+        if retrieval.full_text and 0 < retrieval.ready_count < retrieval.authorized_count:
+            notes.append(
+                f"{retrieval.authorized_count - retrieval.ready_count} of the attached documents are not ready yet and are not included."
+            )
         if retrieval.status == "NO_MATCH":
             notes.append(
                 "The user attached document(s), but no passage in them was relevant to this question. "

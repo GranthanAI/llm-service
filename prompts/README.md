@@ -133,6 +133,8 @@ Document and web search: query rewriting, retrieved-passage header, coverage not
 
 | id | file | variables | used by |
 |---|---|---|---|
+| `retrieval.partial_document` | `retrieval/partial_document.md` | `share` | pipeline/request_pipeline.py (_enforce_document_context) |
+| `retrieval.passages_only` | `retrieval/passages_only.md` | none | pipeline/request_pipeline.py |
 | `retrieval.query_rewrite_system` | `retrieval/query_rewrite_system.md` | none | context/retrieval_query.py (RetrievalQueryRewriter) |
 | `retrieval.rewrite_user` | `retrieval/rewrite_user.md` | `conversation`, `message` | both query rewriters |
 | `retrieval.section_header` | `retrieval/section_header.md` | none | prompts/builder.py (_format_retrieval) |
