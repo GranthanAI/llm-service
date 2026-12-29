@@ -142,6 +142,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     container: Container = init_container(config=config)
     app.state.container = container
 
+    if problem := config.retrieval_deadline_warning():
+        log.warning("Retrieval deadlines do not nest", problem=problem)
+
     # 4. Initialize Baseline gRPC Clients (Context Collector providers only)
     container.memory_client = MemoryServiceClient(
         host=config.memory_service_host,
@@ -161,7 +164,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         host=config.retrieval_service_host,
         port=config.retrieval_service_port,
         pool_size=config.grpc_max_connections,
-        deadline_ms=config.grpc_deadline_ms,
+        deadline_ms=config.retrieval_deadline_ms,
         keepalive_enabled=config.feature_grpc_keepalive,
     )
 

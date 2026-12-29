@@ -49,6 +49,11 @@ class LLMServiceConfig(BaseSettings):
     retrieval_service_host: str = "localhost"
     retrieval_service_port: int = 50060
     grpc_deadline_ms: int = Field(default=2000, ge=500, le=30000)
+    # Deadline of the retrieval client only (a remote embedding model makes a query slower). Unset = grpc_deadline_ms.
+    retrieval_grpc_deadline_ms: int | None = Field(default=None, ge=500, le=30000)
+    # retrieval-service's QUERY_PIPELINE_DEADLINE_SECONDS, in ms. Only used to warn at startup when the deadline above is not
+    # longer than it; it changes no behaviour.
+    retrieval_server_deadline_ms: int = Field(default=1800, ge=100, le=60000)
     grpc_max_connections: int = 20
 
     # Provider API Keys & Hyperparameters
@@ -381,6 +386,24 @@ class LLMServiceConfig(BaseSettings):
         if not 0.0 <= v < 0.5:
             raise ValueError("context_token_safety_margin must be in [0, 0.5)")
         return v
+
+    @field_validator("retrieval_grpc_deadline_ms", mode="before")
+    @classmethod
+    def _blank_retrieval_deadline_is_unset(cls, v):
+        return None if isinstance(v, str) and not v.strip() else v
+
+    @property
+    def retrieval_deadline_ms(self) -> int:
+        return self.retrieval_grpc_deadline_ms or self.grpc_deadline_ms
+
+    def retrieval_deadline_warning(self) -> str | None:
+        """The client must wait longer than retrieval-service works, or it gives up before the answer (or its status) arrives."""
+        if self.retrieval_deadline_ms > self.retrieval_server_deadline_ms:
+            return None
+        return (
+            f"the retrieval deadline ({self.retrieval_deadline_ms} ms: RETRIEVAL_GRPC_DEADLINE_MS, else GRPC_DEADLINE_MS) is not "
+            f"longer than retrieval-service's query deadline (RETRIEVAL_SERVER_DEADLINE_MS={self.retrieval_server_deadline_ms})"
+        )
 
     @model_validator(mode="after")
     def _connectors_are_safe_in_production(self):
