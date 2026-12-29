@@ -22,3 +22,10 @@ jobs:
       - name: Docker build
         if: success() || failure()
         run: docker build -t llm-service .
+      # A successful build does not prove the image starts, so run it once.
+      - name: Image check (launcher)
+        if: success() || failure()
+        run: docker run --rm llm-service sh -c 'command -v uvicorn && uvicorn --version'
+      - name: Image check (app imports)
+        if: success() || failure()
+        run: docker run --rm llm-service python -c "import app.main"
